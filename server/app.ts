@@ -5,23 +5,29 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import multer from 'multer';
 import { z } from 'zod';
-import { CreateItemInputSchema } from '../shared/domain.js';
+import { CreateItemInputSchema, ITEM_CATEGORIES, ItemTypeSchema } from '../shared/domain.js';
 import { WorkflowOrchestrator } from './agents/workflowOrchestrator.js';
 import { AppConfig } from './config/env.js';
 import { DataStore } from './repositories/dataStore.js';
-import { ensureDemoSeededIfEmpty, seedCampusDemoScenario } from './services/demoSeed.js';
+import { ensureDemoSeededIfEmpty, seedGlobalDemoScenario } from './services/demoSeed.js';
 import {
   GeminiAdapter,
   toPublicClaimDTO,
   toPublicItemDTO,
 } from './services/geminiService.js';
-import { MediaStorage } from './services/mediaStorage.js';
+import { createGeocodingService, GeocodingService } from './services/geocodingService.js';
+import {
+  ALLOWED_UPLOAD_MIME_TYPES,
+  MAX_IMAGE_BYTES,
+  MediaStorage,
+} from './services/mediaStorage.js';
 
 export interface AppDependencies {
   config: AppConfig;
   store: DataStore;
   mediaStorage: MediaStorage;
   gemini: GeminiAdapter;
+  geocoding?: GeocodingService;
 }
 
 const ClaimStartSchema = z.object({
@@ -48,10 +54,41 @@ const HandoverConfirmSchema = z.object({
   pin: z.string().trim().min(4).max(12),
 });
 
-const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const NearbyQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().min(0.1).max(20000).optional().default(50),
+  type: ItemTypeSchema.optional(),
+  category: z.enum(ITEM_CATEGORIES).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional().default(60),
+});
+
+const SignedOriginalSchema = z.object({
+  claimId: z.string().min(4),
+  pin: z.string().trim().min(4).max(12),
+});
+
+function normalizeItemPayload(body: Record<string, unknown>) {
+  if (!body || typeof body !== 'object') return body;
+  if (body.location === undefined && (body.latitude !== undefined || body.longitude !== undefined)) {
+    return {
+      ...body,
+      location: {
+        latitude: body.latitude,
+        longitude: body.longitude,
+        formattedAddress: body.formattedAddress ?? '',
+        city: body.city ?? '',
+        country: body.country ?? '',
+        placeId: body.placeId ?? null,
+      },
+    };
+  }
+  return body;
+}
 
 export function createApp(deps: AppDependencies) {
   const { config, store, mediaStorage, gemini } = deps;
+  const geocoding = deps.geocoding ?? createGeocodingService(config);
   const orchestrator = new WorkflowOrchestrator(store, mediaStorage, gemini);
 
   const app = express();
@@ -64,8 +101,14 @@ export function createApp(deps: AppDependencies) {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
-          imgSrc: ["'self'", 'data:', 'blob:'],
-          connectSrc: ["'self'"],
+          imgSrc: [
+            "'self'",
+            'data:',
+            'blob:',
+            'https://*.tile.openstreetmap.org',
+            'https://*.supabase.co',
+          ],
+          connectSrc: ["'self'", 'https://*.supabase.co'],
         },
       },
     }),
@@ -92,35 +135,79 @@ export function createApp(deps: AppDependencies) {
 
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 3 * 1024 * 1024 },
+    limits: { fileSize: MAX_IMAGE_BYTES },
     fileFilter: (_req, file, cb) => {
-      if (ALLOWED_IMAGE_MIME.has(file.mimetype)) {
+      if (ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype)) {
         cb(null, true);
       } else {
-        cb(new Error('Only JPEG, PNG, or WebP images up to 3 MB are allowed.'));
+        cb(new Error('Only JPEG, PNG, or WebP images up to 5 MB are allowed.'));
       }
     },
   });
 
   app.get('/api/health', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const [dbOk, geminiModels] = await Promise.all([
+      const [dbOk, storageOk, geminiModels] = await Promise.all([
         store.checkConnectivity(),
+        mediaStorage.checkConnectivity(),
         gemini.getVerifiedModels(),
       ]);
 
       const demoSandboxMode =
-        store.backendName !== 'firestore' || config.allowDemoSandboxReset;
+        config.nodeEnv !== 'production' || config.allowDemoSandboxReset;
 
-      res.status(dbOk ? 200 : 503).json({
-        status: dbOk ? 'ok' : 'degraded',
+      const healthy = dbOk && storageOk;
+      res.status(healthy ? 200 : 503).json({
+        status: healthy ? 'ok' : 'degraded',
         service: 'retrace-ai',
         storageBackend: store.backendName,
         mediaBackend: mediaStorage.backendName,
         databaseConnected: dbOk,
+        storageConnected: storageOk,
+        mapProvider: config.mapProvider,
         demoSandboxMode,
         gemini: geminiModels,
         timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/geocode', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const q = String(req.query.q ?? '').trim();
+      if (q.length < 2) {
+        res.json({ suggestions: [] });
+        return;
+      }
+      const limit = Math.min(8, Math.max(1, Number(req.query.limit ?? 6) || 6));
+      const suggestions = await geocoding.search(q, limit);
+      res.json({ suggestions, provider: geocoding.providerName });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/geocode/reverse', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const lat = Number(req.query.lat);
+      const lng = Number(req.query.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        res.status(400).json({ error: 'Valid lat and lng query parameters are required' });
+        return;
+      }
+      const suggestion = await geocoding.reverse(lat, lng);
+      res.json({
+        suggestion: suggestion ?? {
+          placeId: `coords:${lat.toFixed(5)},${lng.toFixed(5)}`,
+          formattedAddress: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+          city: '',
+          country: '',
+          latitude: Number(lat.toFixed(6)),
+          longitude: Number(lng.toFixed(6)),
+        },
+        provider: geocoding.providerName,
       });
     } catch (err) {
       next(err);
@@ -142,12 +229,43 @@ export function createApp(deps: AppDependencies) {
     }
   });
 
+  app.get('/api/items/nearby', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await ensureDemoSeededIfEmpty(store, orchestrator);
+      const parsed = NearbyQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid nearby search parameters',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+      const results = await store.searchNearbyItems({
+        latitude: parsed.data.lat,
+        longitude: parsed.data.lng,
+        radiusKm: parsed.data.radiusKm,
+        type: parsed.data.type,
+        category: parsed.data.category,
+        limit: parsed.data.limit,
+      });
+      res.json({
+        items: results.map((r) => ({
+          ...toPublicItemDTO(r.item),
+          distanceKm: r.distanceKm,
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post(
     '/api/items',
     upload.single('image'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const parsed = CreateItemInputSchema.safeParse(req.body);
+        const normalized = normalizeItemPayload(req.body as Record<string, unknown>);
+        const parsed = CreateItemInputSchema.safeParse(normalized);
         if (!parsed.success) {
           res.status(400).json({
             error: 'Invalid item report payload',
@@ -164,6 +282,10 @@ export function createApp(deps: AppDependencies) {
 
         res.status(201).json(result);
       } catch (err) {
+        if (err instanceof Error && err.message.includes('Invalid or corrupted image')) {
+          res.status(400).json({ error: err.message });
+          return;
+        }
         next(err);
       }
     },
@@ -192,6 +314,59 @@ export function createApp(deps: AppDependencies) {
       next(err);
     }
   });
+
+  app.post(
+    '/api/media/:id/signed-original',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const id = String(req.params.id);
+        if (!/^[a-zA-Z0-9_-]{4,64}$/.test(id)) {
+          res.status(400).json({ error: 'Invalid media ID' });
+          return;
+        }
+        const parsed = SignedOriginalSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({ error: 'Valid claimId and handover PIN required' });
+          return;
+        }
+        const claim = await store.getClaim(parsed.data.claimId);
+        if (!claim) {
+          res.status(404).json({ error: 'Claim not found' });
+          return;
+        }
+        if (
+          (claim.verdict !== 'AUTO_VERIFIED' && claim.verdict !== 'RECOVERED') ||
+          !claim.handoverPin ||
+          claim.handoverPin !== parsed.data.pin.trim().toUpperCase()
+        ) {
+          res.status(403).json({ error: 'Unauthorized to access private original media' });
+          return;
+        }
+        const match = await store.getMatch(claim.matchId);
+        if (!match) {
+          res.status(404).json({ error: 'Match not found' });
+          return;
+        }
+        const [lostItem, foundItem] = await Promise.all([
+          store.getItem(match.lostItemId),
+          store.getItem(match.foundItemId),
+        ]);
+        if (lostItem?.mediaId !== id && foundItem?.mediaId !== id) {
+          res.status(403).json({ error: 'Media does not belong to the verified claim' });
+          return;
+        }
+
+        const signedUrl = await mediaStorage.getPrivateSignedUrl(id, 60);
+        if (!signedUrl) {
+          res.status(404).json({ error: 'Private original media not found' });
+          return;
+        }
+        res.json({ signedUrl, expiresInSeconds: 60 });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   app.get('/api/matches', async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -251,9 +426,9 @@ export function createApp(deps: AppDependencies) {
     claimLimiter,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const parsed = ClaimStartSchema.safeParse(req.body || {});
+        const parsed = ClaimStartSchema.safeParse(req.body ?? {});
         if (!parsed.success) {
-          res.status(400).json({ error: 'Invalid claim start payload' });
+          res.status(400).json({ error: 'Invalid claimant alias' });
           return;
         }
         const claim = await orchestrator.startClaim(
@@ -270,7 +445,7 @@ export function createApp(deps: AppDependencies) {
           res.status(429).json({ error: err.message });
           return;
         }
-        if (err instanceof Error && err.message.includes('closed')) {
+        if (err instanceof Error && err.message.includes('can no longer be claimed')) {
           res.status(409).json({ error: err.message });
           return;
         }
@@ -287,8 +462,8 @@ export function createApp(deps: AppDependencies) {
         const parsed = ClaimSubmitSchema.safeParse(req.body);
         if (!parsed.success) {
           res.status(400).json({
-            error: 'Please answer all verification questions',
-            details: parsed.error.flatten().fieldErrors,
+            error: 'Provide non-empty answers to the verification questions',
+            details: parsed.error.flatten(),
           });
           return;
         }
@@ -298,16 +473,23 @@ export function createApp(deps: AppDependencies) {
         );
         res.json({ claim: toPublicClaimDTO(claim, 'OWNER') });
       } catch (err) {
+        if (err instanceof Error && err.message.includes('not found')) {
+          res.status(404).json({ error: err.message });
+          return;
+        }
         if (err instanceof Error && err.message.includes('Maximum verification attempts')) {
           res.status(429).json({ error: err.message });
           return;
         }
         if (
           err instanceof Error &&
-          (err.message.includes('not been started') ||
-            err.message.includes('awaiting Finder review') ||
-            err.message.includes('closed'))
+          (err.message.includes('awaiting Finder review') ||
+            err.message.includes('can no longer be claimed'))
         ) {
+          res.status(409).json({ error: err.message });
+          return;
+        }
+        if (err instanceof Error && err.message.includes('has not been started')) {
           res.status(400).json({ error: err.message });
           return;
         }
@@ -322,7 +504,7 @@ export function createApp(deps: AppDependencies) {
       try {
         const parsed = FinderDecisionSchema.safeParse(req.body);
         if (!parsed.success) {
-          res.status(400).json({ error: 'Invalid decision payload' });
+          res.status(400).json({ error: 'Invalid finder decision payload' });
           return;
         }
         const claim = await orchestrator.finderReviewDecision(
@@ -346,7 +528,6 @@ export function createApp(deps: AppDependencies) {
 
   app.post(
     '/api/claims/:id/confirm-handover',
-    claimLimiter,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const parsed = HandoverConfirmSchema.safeParse(req.body);
@@ -415,12 +596,18 @@ export function createApp(deps: AppDependencies) {
 
   app.post('/api/demo/reset', async (_req: Request, res: Response, next: NextFunction) => {
     try {
+      if (config.nodeEnv === 'production' && !config.allowDemoSandboxReset) {
+        res.status(403).json({
+          error: 'Demo reset is disabled in production unless ALLOW_DEMO_SANDBOX_RESET=true',
+        });
+        return;
+      }
       const canResetFullSandbox =
-        store.backendName !== 'firestore' || config.allowDemoSandboxReset;
+        store.backendName !== 'supabase' && config.nodeEnv !== 'production';
       if (canResetFullSandbox) {
         await store.clearAll();
       }
-      const seeded = await seedCampusDemoScenario(store, orchestrator);
+      const seeded = await seedGlobalDemoScenario(store, orchestrator);
       res.json({
         ok: true,
         resetScope: canResetFullSandbox ? 'full-sandbox' : 'demo-records-only',

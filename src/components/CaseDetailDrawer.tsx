@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import {
   AgentRunDTO,
-  CAMPUS_ZONE_MAP,
+  formatShortLocation,
   PublicItemDTO,
 } from '../../shared/domain';
 import { EnrichedMatchDTO } from '../api/client';
@@ -23,7 +23,7 @@ import {
   toExactPercentWeights,
 } from '../utils/investigationUtils';
 import { useModalA11y } from '../utils/useModalA11y';
-import { CampusZoneMap } from './CampusZoneMap';
+import { GlobalLocationPicker } from './GlobalLocationPicker';
 
 interface CaseDetailDrawerProps {
   match: EnrichedMatchDTO | null;
@@ -82,7 +82,7 @@ function FingerprintCard({ label, item }: { label: string; item: PublicItemDTO }
         <div className="flex items-center gap-1.5">
           <MapPin className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
           <span>
-            {CAMPUS_ZONE_MAP[item.campusZoneId]?.name || item.campusZoneId}
+            {formatShortLocation(item.location)}
             {item.locationDetail ? ` — ${item.locationDetail}` : ''}
           </span>
         </div>
@@ -169,7 +169,7 @@ export const CaseDetailDrawer: React.FC<CaseDetailDrawerProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-[#1E293B] bg-[#0F172A] px-6 py-4 text-white">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[#93C5FD]">
-              {match ? 'Case Investigation Dossier' : 'Campus Report Dossier'}
+              {match ? 'Case Investigation Dossier' : 'Global Report Dossier'}
             </div>
             <h2 id="case-drawer-title" className="mt-0.5 text-lg font-bold">
               {match
@@ -245,7 +245,7 @@ export const CaseDetailDrawer: React.FC<CaseDetailDrawerProps> = ({
                       weight: pctWeights.attributeMatch,
                     },
                     {
-                      label: 'Campus Zone Proximity',
+                      label: 'Geospatial Proximity',
                       score: match.modalityBreakdown.locationProximity,
                       weight: pctWeights.locationProximity,
                     },
@@ -316,13 +316,15 @@ export const CaseDetailDrawer: React.FC<CaseDetailDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Dual-Zone Spatial Map */}
-              <CampusZoneMap
+              {/* Dual-Point Global Spatial Map */}
+              <GlobalLocationPicker
                 readOnly
-                selectedZoneId={match.lostItem.campusZoneId}
-                secondaryZoneId={match.foundItem.campusZoneId}
-                primaryLabel="Lost Zone"
-                secondaryLabel="Found Zone"
+                location={match.lostItem.location}
+                secondaryLocation={match.foundItem.location}
+                distanceKm={match.distanceKm}
+                primaryLabel="Lost Pin"
+                secondaryLabel="Found Pin"
+                heightClass="h-56"
               />
 
               {/* Per-Case 5-Agent Execution Trace */}
@@ -381,10 +383,11 @@ export const CaseDetailDrawer: React.FC<CaseDetailDrawerProps> = ({
           {!match && item && (
             <>
               <FingerprintCard label={`${item.type} Report`} item={item} />
-              <CampusZoneMap
+              <GlobalLocationPicker
                 readOnly
-                selectedZoneId={item.campusZoneId}
-                primaryLabel={item.type === 'LOST' ? 'Lost Zone' : 'Found Zone'}
+                location={item.location}
+                primaryLabel={item.type === 'LOST' ? 'Lost Pin' : 'Found Pin'}
+                heightClass="h-56"
               />
             </>
           )}

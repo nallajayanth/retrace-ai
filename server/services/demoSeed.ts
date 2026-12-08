@@ -1,12 +1,13 @@
+import sharp from 'sharp';
 import { WorkflowOrchestrator } from '../agents/workflowOrchestrator.js';
 import { DataStore } from '../repositories/dataStore.js';
 
-function makeBackpackSvg(params: {
+async function makeBackpackPng(params: {
   bodyColor: string;
   accentColor: string;
   badgeText: string;
   tagColor: string;
-}): Buffer {
+}): Promise<Buffer> {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="320" viewBox="0 0 420 320">
   <rect width="420" height="320" fill="#0f172a"/>
   <rect x="20" y="20" width="380" height="280" rx="18" fill="#1e293b" stroke="#334155" stroke-width="2"/>
@@ -18,10 +19,10 @@ function makeBackpackSvg(params: {
   <rect x="165" y="96" width="90" height="26" rx="6" fill="#0f172a" opacity="0.75"/>
   <text x="210" y="114" font-family="sans-serif" font-size="13" font-weight="bold" fill="#e2e8f0" text-anchor="middle">${params.badgeText}</text>
 </svg>`;
-  return Buffer.from(svg, 'utf-8');
+  return sharp(Buffer.from(svg, 'utf-8')).png().toBuffer();
 }
 
-export async function seedCampusDemoScenario(
+export async function seedGlobalDemoScenario(
   store: DataStore,
   orchestrator: WorkflowOrchestrator,
 ) {
@@ -31,55 +32,74 @@ export async function seedCampusDemoScenario(
   const twoHoursAgo = new Date(now - 2 * 60 * 60 * 1000).toISOString();
   const ninetyMinsAgo = new Date(now - 90 * 60 * 1000).toISOString();
 
-  // 1. True Match Found Item (Science Block, matte black JanSport backpack)
+  const [jansportPng, nikePng] = await Promise.all([
+    makeBackpackPng({
+      bodyColor: '#111827',
+      accentColor: '#1f2937',
+      badgeText: 'JANSPORT',
+      tagColor: '#ef4444',
+    }),
+    makeBackpackPng({
+      bodyColor: '#09090b',
+      accentColor: '#18181b',
+      badgeText: 'NIKE SPORT',
+      tagColor: '#3b82f6',
+    }),
+  ]);
+
+  // 1. True Match Found Item (MG Road Metro Hub, Bengaluru)
   await orchestrator.submitItemReport({
     input: {
       type: 'FOUND',
       title: 'Black Canvas Backpack (JanSport)',
       category: 'Backpacks & Bags',
       description:
-        'Found a black canvas JanSport backpack left beside a charging outlet on the second-floor study tables. Has worn corners and a small zipper pocket.',
-      campusZoneId: 'science-block',
-      locationDetail: '2nd Floor CS Lab Corridor, Table 4',
+        'Found a black canvas JanSport backpack left beside a charging bench near the concourse exit. Has worn corners and a small front zipper pocket.',
+      location: {
+        latitude: 12.9756,
+        longitude: 77.6066,
+        formattedAddress: 'MG Road Metro Station, Bengaluru, Karnataka, India',
+        city: 'Bengaluru',
+        country: 'India',
+        placeId: 'osm:seed-mg-road-blr',
+      },
+      locationDetail: 'Platform Concourse Charging Bench, Gate B',
       occurredAt: twoHoursAgo,
-      reporterAlias: 'Arjun (Lab Assistant)',
+      reporterAlias: 'Arjun (Station Commuter)',
       privateNotes:
         'Silver USB-C laptop charger and a red origami crane keychain tucked inside the front zipper pocket; initials CS-2026 written under the left strap.',
       isDemoSession: false,
     },
-    imageBuffer: makeBackpackSvg({
-      bodyColor: '#111827',
-      accentColor: '#1f2937',
-      badgeText: 'JANSPORT',
-      tagColor: '#ef4444',
-    }),
-    imageMimeType: 'image/svg+xml',
+    imageBuffer: jansportPng,
+    imageMimeType: 'image/png',
     isDemoSeed: true,
   });
 
-  // 2. Visually Similar Decoy Found Item (Sports Complex, black Nike gym bag)
+  // 2. Visually Similar Decoy Found Item (~5.7 km away in Koramangala)
   await orchestrator.submitItemReport({
     input: {
       type: 'FOUND',
       title: 'Matte Black Backpack (Nike)',
       category: 'Backpacks & Bags',
       description:
-        'Black sporty backpack found near the locker benches outside the indoor basketball court.',
-      campusZoneId: 'sports-complex',
-      locationDetail: 'Men/Co-ed Locker Bench Row B',
+        'Black sporty backpack found near the spectator benches outside the indoor courts.',
+      location: {
+        latitude: 12.9345,
+        longitude: 77.6245,
+        formattedAddress: 'Koramangala Indoor Complex, Bengaluru, Karnataka, India',
+        city: 'Bengaluru',
+        country: 'India',
+        placeId: 'osm:seed-koramangala-blr',
+      },
+      locationDetail: 'Indoor Court Locker Bench Row B',
       occurredAt: ninetyMinsAgo,
       reporterAlias: 'Coach Menon',
       privateNotes:
         'Blue microfiber gym towel and a silver 4-digit combination padlock inside main compartment.',
       isDemoSession: false,
     },
-    imageBuffer: makeBackpackSvg({
-      bodyColor: '#09090b',
-      accentColor: '#18181b',
-      badgeText: 'NIKE SPORT',
-      tagColor: '#3b82f6',
-    }),
-    imageMimeType: 'image/svg+xml',
+    imageBuffer: nikePng,
+    imageMimeType: 'image/png',
     isDemoSeed: true,
   });
 
@@ -92,6 +112,6 @@ export async function ensureDemoSeededIfEmpty(
 ) {
   const existing = await store.listItems();
   if (existing.length === 0) {
-    await seedCampusDemoScenario(store, orchestrator);
+    await seedGlobalDemoScenario(store, orchestrator);
   }
 }

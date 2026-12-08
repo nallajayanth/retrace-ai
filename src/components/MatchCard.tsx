@@ -7,7 +7,7 @@ import {
   MapPin,
   ShieldCheck,
 } from 'lucide-react';
-import { CAMPUS_ZONE_MAP } from '../../shared/domain';
+import { formatShortLocation } from '../../shared/domain';
 import {
   confirmHandoverPin,
   EnrichedMatchDTO,
@@ -147,7 +147,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                 <div className="mt-1 flex items-center gap-1 text-xs text-[#475569]">
                   <MapPin className="h-3 w-3 shrink-0 text-[#64748B]" aria-hidden="true" />
                   <span className="truncate">
-                    {CAMPUS_ZONE_MAP[item.campusZoneId]?.shortName || item.campusZoneId}
+                    {formatShortLocation(item.location)}
                   </span>
                 </div>
               </div>
@@ -169,7 +169,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
               ? `Conflict: ${match.conflictingEvidence[0]}`
               : match.missingSignals[0]
                 ? `Missing: ${match.missingSignals[0]}`
-                : 'No timeline or zone conflicts detected.'}
+                : 'No timeline or location conflicts detected.'}
           </span>
         </div>
       </div>
@@ -196,7 +196,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                     <code className="rounded bg-[#0F172A] px-2 py-0.5 font-mono text-sm tracking-wider text-white">
                       {claim.handoverPin}
                     </code>
-                    <span className="text-[#0F172A]">· {claim.handoverDesk}</span>
+                    <span className="text-[#0F172A]">· {claim.handoverLocation}</span>
                   </div>
                   <p className="text-[11px] text-[#475569]">
                     Next: Switch to <strong>Finder View</strong> in the demo bar above so the

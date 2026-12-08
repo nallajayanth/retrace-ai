@@ -1,12 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { AgentRunDTO, PublicItemDTO } from '../shared/domain.js';
+import { AgentRunDTO, GeoLocation, PublicItemDTO } from '../shared/domain.js';
 import { EnrichedMatchDTO } from '../src/api/client.js';
 import {
   buildAllPipelines,
   buildMatchPipeline,
-  filterCampusItems,
+  filterBoardItems,
   toExactPercentWeights,
 } from '../src/utils/investigationUtils.js';
+
+const BLR_LOC: GeoLocation = {
+  latitude: 12.9756,
+  longitude: 77.6066,
+  formattedAddress: 'MG Road Metro Station, Bengaluru, Karnataka, India',
+  city: 'Bengaluru',
+  country: 'India',
+  placeId: 'osm:mg-road',
+};
+
+const MUM_LOC: GeoLocation = {
+  latitude: 19.0896,
+  longitude: 72.8656,
+  formattedAddress: 'CSMIA Terminal 2, Mumbai, Maharashtra, India',
+  city: 'Mumbai',
+  country: 'India',
+  placeId: 'osm:bom-t2',
+};
 
 function makePublicItem(overrides: Partial<PublicItemDTO> = {}): PublicItemDTO {
   return {
@@ -15,9 +33,9 @@ function makePublicItem(overrides: Partial<PublicItemDTO> = {}): PublicItemDTO {
     status: 'OPEN',
     title: 'Black JanSport Backpack',
     category: 'Backpacks & Bags',
-    description: 'Black canvas backpack near science lab',
-    campusZoneId: 'science-block',
-    locationDetail: '2nd floor',
+    description: 'Black canvas backpack near metro concourse',
+    location: BLR_LOC,
+    locationDetail: 'Gate B bench',
     occurredAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
     reporterAlias: 'Arjun',
@@ -60,9 +78,10 @@ function makeMatch(overrides: Partial<EnrichedMatchDTO> = {}): EnrichedMatchDTO 
         temporalPlausibility: 0.18,
       },
     },
-    supportingEvidence: ['Same campus zone: Science Block.'],
+    supportingEvidence: ['Same local area: Bengaluru, India.'],
     conflictingEvidence: [],
     missingSignals: [],
+    distanceKm: 0.2,
     status: 'CANDIDATE',
     createdAt: new Date().toISOString(),
     lostItem: lost,
@@ -88,18 +107,18 @@ describe('Frontend Investigation Utilities', () => {
     ).toBe(100);
   });
 
-  it('filters Campus Board items across status tabs, keyword query, category, and zone', () => {
+  it('filters Discovery Board items across status tabs, keyword query, category, and city', () => {
     const items: PublicItemDTO[] = [
-      makePublicItem({ id: '1', type: 'FOUND', status: 'OPEN', title: 'Black JanSport Backpack', campusZoneId: 'science-block' }),
-      makePublicItem({ id: '2', type: 'LOST', status: 'OPEN', title: 'Silver Dell Laptop', category: 'Electronics', campusZoneId: 'central-library' }),
-      makePublicItem({ id: '3', type: 'FOUND', status: 'RECOVERED', title: 'Blue Hydro Flask', category: 'Personal Gear', campusZoneId: 'sports-complex' }),
+      makePublicItem({ id: '1', type: 'FOUND', status: 'OPEN', title: 'Black JanSport Backpack', location: BLR_LOC }),
+      makePublicItem({ id: '2', type: 'LOST', status: 'OPEN', title: 'Silver Dell Laptop', category: 'Electronics', location: MUM_LOC }),
+      makePublicItem({ id: '3', type: 'FOUND', status: 'RECOVERED', title: 'Blue Hydro Flask', category: 'Personal Gear', location: BLR_LOC }),
     ];
 
-    expect(filterCampusItems(items, { statusTab: 'ALL', query: '', category: 'ALL', zoneId: 'ALL' })).toHaveLength(3);
-    expect(filterCampusItems(items, { statusTab: 'FOUND', query: '', category: 'ALL', zoneId: 'ALL' })).toHaveLength(1);
-    expect(filterCampusItems(items, { statusTab: 'RECOVERED', query: '', category: 'ALL', zoneId: 'ALL' })).toHaveLength(1);
-    expect(filterCampusItems(items, { statusTab: 'ALL', query: 'dell', category: 'Electronics', zoneId: 'central-library' })).toHaveLength(1);
-    expect(filterCampusItems(items, { statusTab: 'ALL', query: 'nonexistent', category: 'ALL', zoneId: 'ALL' })).toHaveLength(0);
+    expect(filterBoardItems(items, { statusTab: 'ALL', query: '', category: 'ALL', cityQuery: '' })).toHaveLength(3);
+    expect(filterBoardItems(items, { statusTab: 'FOUND', query: '', category: 'ALL', cityQuery: '' })).toHaveLength(1);
+    expect(filterBoardItems(items, { statusTab: 'RECOVERED', query: '', category: 'ALL', cityQuery: '' })).toHaveLength(1);
+    expect(filterBoardItems(items, { statusTab: 'ALL', query: 'dell', category: 'Electronics', cityQuery: 'Mumbai' })).toHaveLength(1);
+    expect(filterBoardItems(items, { statusTab: 'ALL', query: 'nonexistent', category: 'ALL', cityQuery: '' })).toHaveLength(0);
   });
 
   it('keeps Verification and Recovery stages PENDING before claim initiation and reflects real states', () => {
@@ -126,9 +145,9 @@ describe('Frontend Investigation Utilities', () => {
         agentName: 'ContextAgent',
         decision: 'CONTEXT_EVALUATED',
         mode: 'DETERMINISTIC',
-        modelUsed: 'campus-zone-graph-v1',
+        modelUsed: 'geodesic-haversine-v2',
         latencyMs: 1,
-        summary: 'Evaluated proximity.',
+        summary: 'Evaluated geospatial proximity.',
         details: {},
         createdAt: new Date().toISOString(),
       },
@@ -157,7 +176,7 @@ describe('Frontend Investigation Utilities', () => {
           verdictScore: 0.95,
           verdictRationale: 'Verified',
           handoverPin: 'ABC123',
-          handoverDesk: 'Science Block Desk',
+          handoverLocation: 'MG Road Meetup Hub',
           updatedAt: new Date().toISOString(),
         },
       }),

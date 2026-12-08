@@ -1,13 +1,23 @@
 import React, { useState } from 'react';
 import { Camera, Lock, Sparkles, Upload, X } from 'lucide-react';
 import {
-  CAMPUS_ZONES,
+  formatShortLocation,
+  GeoLocation,
   ITEM_CATEGORIES,
   ItemCategory,
   ItemType,
 } from '../../shared/domain';
 import { compressImageToJpeg, submitReport } from '../api/client';
-import { CampusZoneMap } from './CampusZoneMap';
+import { GlobalLocationPicker } from './GlobalLocationPicker';
+
+const DEFAULT_LOCATION: GeoLocation = {
+  latitude: 12.9756,
+  longitude: 77.6066,
+  formattedAddress: 'MG Road Metro Station, Bengaluru, Karnataka, India',
+  city: 'Bengaluru',
+  country: 'India',
+  placeId: 'osm:seed-mg-road-blr',
+};
 
 interface ReportFormProps {
   onSubmitted: (result: { itemTitle: string; matchCount: number }) => Promise<void>;
@@ -23,7 +33,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ItemCategory>('Backpacks & Bags');
   const [description, setDescription] = useState('');
-  const [campusZoneId, setCampusZoneId] = useState('science-block');
+  const [location, setLocation] = useState<GeoLocation>(DEFAULT_LOCATION);
   const [locationDetail, setLocationDetail] = useState('');
   const [occurredAt, setOccurredAt] = useState(() =>
     toLocalDatetimeValue(new Date(Date.now() - 3 * 60 * 60 * 1000)),
@@ -41,10 +51,10 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
     setTitle('Black JanSport Canvas Backpack');
     setCategory('Backpacks & Bags');
     setDescription(
-      'Misplaced my black canvas JanSport backpack while studying near the power outlets on the 2nd floor. Slightly worn corners and small front pocket.',
+      'Misplaced my black canvas JanSport backpack while waiting near the charging bench on the station concourse. Slightly worn corners and small front pocket.',
     );
-    setCampusZoneId('science-block');
-    setLocationDetail('2nd Floor Study Tables, CS Wing');
+    setLocation(DEFAULT_LOCATION);
+    setLocationDetail('Platform Concourse Charging Bench, Gate B');
     setOccurredAt(toLocalDatetimeValue(new Date(Date.now() - 3 * 60 * 60 * 1000)));
     setReporterAlias('Maya (CS Senior)');
     setPrivateNotes(
@@ -88,10 +98,10 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
       formData.append('title', title.trim());
       formData.append('category', category);
       formData.append('description', description.trim());
-      formData.append('campusZoneId', campusZoneId);
+      formData.append('location', JSON.stringify(location));
       formData.append('locationDetail', locationDetail.trim());
       formData.append('occurredAt', new Date(occurredAt).toISOString());
-      formData.append('reporterAlias', reporterAlias.trim() || 'Campus Member');
+      formData.append('reporterAlias', reporterAlias.trim() || 'Community Member');
       formData.append('privateNotes', privateNotes.trim());
       formData.append('isDemoSession', String(isDemoSession));
 
@@ -132,7 +142,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
             Submit Lost or Found Report
           </h2>
           <p className="mt-1 text-sm text-[#475569]">
-            Runs Vision extraction, Campus Context scoring, and Explainable Matching automatically.
+            Runs Vision extraction, Geospatial Context scoring, and Explainable Matching automatically.
           </p>
         </div>
 
@@ -246,21 +256,12 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
 
         <div className="grid gap-4 md:grid-cols-3">
           <div>
-            <label htmlFor="campus-zone" className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
-              Campus Zone
+            <label className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
+              Selected Area
             </label>
-            <select
-              id="campus-zone"
-              value={campusZoneId}
-              onChange={(e) => setCampusZoneId(e.target.value)}
-              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A]"
-            >
-              {CAMPUS_ZONES.map((zone) => (
-                <option key={zone.id} value={zone.id}>
-                  {zone.name}
-                </option>
-              ))}
-            </select>
+            <div className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] truncate">
+              {formatShortLocation(location)}
+            </div>
           </div>
 
           <div>
@@ -268,7 +269,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
               htmlFor="location-detail"
               className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
             >
-              Specific Spot (Optional)
+              Micro-Location / Venue Note (Optional)
             </label>
             <input
               id="location-detail"
@@ -276,7 +277,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
               maxLength={160}
               value={locationDetail}
               onChange={(e) => setLocationDetail(e.target.value)}
-              placeholder="e.g., 2nd floor study tables"
+              placeholder="e.g., Gate B bench, Terminal 2 café"
               className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder-[#94A3B8]"
             />
           </div>
@@ -296,7 +297,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
           </div>
         </div>
 
-        <CampusZoneMap selectedZoneId={campusZoneId} onSelectZone={setCampusZoneId} />
+        <GlobalLocationPicker location={location} onChange={setLocation} />
 
         {/* Forensic Blind Vault Field */}
         <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 p-4">

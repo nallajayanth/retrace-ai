@@ -11,85 +11,81 @@ export const ITEM_CATEGORIES = [
 
 export type ItemCategory = (typeof ITEM_CATEGORIES)[number];
 
-export interface CampusZone {
-  id: string;
-  name: string;
-  shortName: string;
-  x: number;
-  y: number;
-  adjacent: string[];
-  handoverDesk: string;
+export const GeoLocationSchema = z.object({
+  latitude: z.coerce.number().min(-90, 'Latitude must be >= -90').max(90, 'Latitude must be <= 90'),
+  longitude: z.coerce
+    .number()
+    .min(-180, 'Longitude must be >= -180')
+    .max(180, 'Longitude must be <= 180'),
+  formattedAddress: z
+    .string()
+    .trim()
+    .min(2, 'Provide a location or address')
+    .max(240, 'Location address is too long'),
+  city: z.string().trim().max(100).optional().default(''),
+  country: z.string().trim().max(100).optional().default(''),
+  placeId: z
+    .string()
+    .trim()
+    .max(160)
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});
+
+export type GeoLocation = z.infer<typeof GeoLocationSchema>;
+
+export interface GeocodeSuggestion {
+  placeId: string;
+  formattedAddress: string;
+  city: string;
+  country: string;
+  latitude: number;
+  longitude: number;
 }
 
-export const CAMPUS_ZONES: CampusZone[] = [
-  {
-    id: 'science-block',
-    name: 'Science & Engineering Block',
-    shortName: 'Science Block',
-    x: 2,
-    y: 3,
-    adjacent: ['central-library', 'student-union'],
-    handoverDesk: 'Science Block Reception Desk (Ground Floor)',
-  },
-  {
-    id: 'central-library',
-    name: 'Central Library',
-    shortName: 'Library',
-    x: 3,
-    y: 2,
-    adjacent: ['science-block', 'student-union', 'auditorium'],
-    handoverDesk: 'Central Library Circulation & Security Counter',
-  },
-  {
-    id: 'student-union',
-    name: 'Student Union & Cafeteria',
-    shortName: 'Student Union',
-    x: 4,
-    y: 3,
-    adjacent: ['science-block', 'central-library', 'hostel-north', 'main-gate'],
-    handoverDesk: 'Student Union Helpdesk (Lobby)',
-  },
-  {
-    id: 'auditorium',
-    name: 'Main Auditorium',
-    shortName: 'Auditorium',
-    x: 3,
-    y: 1,
-    adjacent: ['central-library', 'main-gate'],
-    handoverDesk: 'Auditorium Info Kiosk',
-  },
-  {
-    id: 'sports-complex',
-    name: 'Sports Complex & Gym',
-    shortName: 'Sports Complex',
-    x: 7,
-    y: 6,
-    adjacent: ['hostel-north'],
-    handoverDesk: 'Sports Complex Equipment Check-In Desk',
-  },
-  {
-    id: 'hostel-north',
-    name: 'North Residence Hall',
-    shortName: 'North Hostel',
-    x: 6,
-    y: 4,
-    adjacent: ['student-union', 'sports-complex'],
-    handoverDesk: 'North Residence Warden Desk',
-  },
-  {
-    id: 'main-gate',
-    name: 'Main Gate & Campus Security',
-    shortName: 'Main Gate',
-    x: 4,
-    y: 0,
-    adjacent: ['auditorium', 'student-union'],
-    handoverDesk: 'Main Gate 24/7 Campus Security Post',
-  },
-];
+/**
+ * Computes great-circle distance in kilometers between two WGS84 coordinates.
+ */
+export function calculateHaversineKm(
+  a: Pick<GeoLocation, 'latitude' | 'longitude'>,
+  b: Pick<GeoLocation, 'latitude' | 'longitude'>,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLng = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
 
-export const CAMPUS_ZONE_MAP: Record<string, CampusZone> = Object.fromEntries(
-  CAMPUS_ZONES.map((z) => [z.id, z]),
-);
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLng = Math.sin(dLng / 2);
+  const h =
+    sinDLat * sinDLat +
+    Math.cos(lat1) * Math.cos(lat2) * sinDLng * sinDLng;
+  const c = 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+  return Number((earthRadiusKm * c).toFixed(2));
+}
+
+export function formatShortLocation(loc: GeoLocation): string {
+  const parts = [loc.city, loc.country].filter((p) => p && p.trim().length > 0);
+  if (parts.length > 0) {
+    return parts.join(', ');
+  }
+  return loc.formattedAddress;
+}
+
+/**
+ * Rounds coordinates slightly for privacy-preserving public map pins (~110m precision).
+ */
+export function jitterPublicCoordinate(value: number, seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  const offsetDeg = ((Math.abs(hash) % 9) - 4) * 0.0002;
+  return Number((value + offsetDeg).toFixed(4));
+}
 
 export const ItemTypeSchema = z.enum(['LOST', 'FOUND']);
 export type ItemType = z.infer<typeof ItemTypeSchema>;
@@ -109,14 +105,23 @@ export const VisualFingerprintSchema = z.object({
 });
 export type VisualFingerprint = z.infer<typeof VisualFingerprintSchema>;
 
+function parseLocationInput(raw: unknown): unknown {
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
 export const CreateItemInputSchema = z.object({
   type: ItemTypeSchema,
   title: z.string().trim().min(3, 'Title must be at least 3 characters').max(100),
   category: z.enum(ITEM_CATEGORIES),
   description: z.string().trim().min(8, 'Please describe the item in at least 8 characters').max(1000),
-  campusZoneId: z.string().refine((id) => Boolean(CAMPUS_ZONE_MAP[id]), {
-    message: 'Select a valid campus zone',
-  }),
+  location: z.preprocess(parseLocationInput, GeoLocationSchema),
   locationDetail: z.string().trim().max(160).optional().default(''),
   occurredAt: z
     .string()
@@ -126,7 +131,7 @@ export const CreateItemInputSchema = z.object({
     .refine((val) => Date.parse(val) <= Date.now() + 24 * 60 * 60 * 1000, {
       message: 'Date/time cannot be more than 24 hours in the future',
     }),
-  reporterAlias: z.string().trim().min(2).max(40).optional().default('Campus Member'),
+  reporterAlias: z.string().trim().min(2).max(40).optional().default('Community Member'),
   privateNotes: z.string().trim().max(600).optional().default(''),
   isDemoSession: z
     .union([z.boolean(), z.enum(['true', 'false'])])
@@ -143,7 +148,7 @@ export interface PublicItemDTO {
   title: string;
   category: ItemCategory;
   description: string;
-  campusZoneId: string;
+  location: GeoLocation;
   locationDetail: string;
   occurredAt: string;
   createdAt: string;
@@ -152,6 +157,7 @@ export interface PublicItemDTO {
   hasImage: boolean;
   isDemoSeed: boolean;
   visualFingerprint: VisualFingerprint;
+  distanceKm?: number;
 }
 
 export type ConfidenceTier =
@@ -191,6 +197,7 @@ export interface MatchDTO {
   supportingEvidence: string[];
   conflictingEvidence: string[];
   missingSignals: string[];
+  distanceKm?: number | null;
   status: MatchStatus;
   createdAt: string;
   lostItem?: PublicItemDTO;
@@ -228,7 +235,7 @@ export interface ClaimPublicDTO {
   verdictScore: number | null;
   verdictRationale: string | null;
   handoverPin: string | null;
-  handoverDesk: string | null;
+  handoverLocation: string | null;
   updatedAt: string;
 }
 

@@ -120,7 +120,7 @@ export function App() {
 
   const navItems = [
     { id: 'overview' as const, label: 'Overview', icon: SearchCheck, badge: matches.length },
-    { id: 'board' as const, label: 'Campus Board', icon: LayoutGrid, badge: items.length },
+    { id: 'board' as const, label: 'Discovery Board', icon: LayoutGrid, badge: items.length },
     { id: 'report' as const, label: 'Report Item', icon: PlusCircle, badge: null },
     { id: 'pipeline' as const, label: 'Agent Pipeline', icon: Activity, badge: runs.length },
   ];
@@ -332,8 +332,8 @@ export function App() {
                     Every lost item has a verified way back.
                   </h1>
                   <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
-                    RETRACE AI connects lost and found campus reports across visual traits,
-                    descriptions, time, and campus location—then proves ownership privately through a
+                    RETRACE AI connects global lost and found reports across visual traits,
+                    descriptions, time, and geographic coordinates—then proves ownership privately through a
                     Blind Verification Vault before issuing a Handover PIN.
                   </p>
                 </div>
@@ -352,7 +352,7 @@ export function App() {
                     onClick={() => setActiveView('board')}
                     className="rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]"
                   >
-                    Browse Campus Board ({items.length})
+                    Browse Discovery Board ({items.length})
                   </button>
                 </div>
               </div>
@@ -405,11 +405,11 @@ export function App() {
               ) : matches.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center">
                   <p className="text-sm font-semibold text-[#0F172A]">
-                    No match pairs analyzed yet — {items.length} campus report(s) are ready.
+                    No match pairs analyzed yet — {items.length} report(s) are ready.
                   </p>
                   <p className="mt-1 text-xs text-[#475569]">
                     Run the Guided Backpack Demo to compare a Lost JanSport backpack against the
-                    Science Block match and Sports Complex decoy in real time.
+                    MG Road Station match and Koramangala decoy in real time.
                   </p>
                   <div className="mt-4 flex flex-wrap justify-center gap-3">
                     <button

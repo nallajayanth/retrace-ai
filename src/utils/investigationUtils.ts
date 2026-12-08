@@ -2,6 +2,7 @@ import {
   AgentName,
   AgentRunDTO,
   ExecutionMode,
+  formatShortLocation,
   PublicItemDTO,
 } from '../../shared/domain';
 import { EnrichedMatchDTO } from '../api/client';
@@ -347,7 +348,7 @@ export function buildAllPipelines(
           modelUsed: rRun?.modelUsed ?? null,
           latencyMs: rRun?.latencyMs ?? null,
           decision: rRun?.decision ?? 'MONITORING_OPEN',
-          summary: rRun?.summary ?? 'Monitoring campus board for matching reports.',
+          summary: rRun?.summary ?? 'Monitoring global recovery board for matching reports.',
           timestamp: rRun?.createdAt ?? null,
         },
       ],
@@ -361,14 +362,15 @@ export interface BoardFilters {
   statusTab: 'ALL' | 'LOST' | 'FOUND' | 'RECOVERED';
   query: string;
   category: string;
-  zoneId: string;
+  cityQuery: string;
 }
 
-export function filterCampusItems(
+export function filterBoardItems(
   items: PublicItemDTO[],
   filters: BoardFilters,
 ): PublicItemDTO[] {
   const q = filters.query.trim().toLowerCase();
+  const cityQ = filters.cityQuery.trim().toLowerCase();
   return items.filter((item) => {
     if (filters.statusTab === 'LOST' && (item.type !== 'LOST' || item.status === 'RECOVERED')) {
       return false;
@@ -382,14 +384,25 @@ export function filterCampusItems(
     if (filters.category !== 'ALL' && item.category !== filters.category) {
       return false;
     }
-    if (filters.zoneId !== 'ALL' && item.campusZoneId !== filters.zoneId) {
-      return false;
+    if (cityQ && cityQ !== 'all') {
+      const locHay = [
+        item.location.city,
+        item.location.country,
+        item.location.formattedAddress,
+        formatShortLocation(item.location),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!locHay.includes(cityQ)) return false;
     }
     if (q) {
       const hay = [
         item.title,
         item.description,
         item.locationDetail,
+        item.location.formattedAddress,
+        item.location.city,
+        item.location.country,
         item.category,
         item.visualFingerprint.brandOrText || '',
         ...item.visualFingerprint.primaryColors,

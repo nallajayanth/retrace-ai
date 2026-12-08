@@ -1,5 +1,7 @@
+import sharp from 'sharp';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { GeoLocation } from '../shared/domain.js';
 import { evaluateContext } from '../server/agents/contextAgent.js';
 import { scoreCandidateMatch } from '../server/agents/matchingAgent.js';
 import { applyVerificationGate } from '../server/agents/verificationAgent.js';
@@ -15,10 +17,23 @@ const testConfig: AppConfig = {
   geminiApiKey: '',
   geminiTextModelOverride: '',
   geminiEmbeddingModelOverride: '',
-  gcsBucketName: '',
+  supabaseUrl: '',
+  supabaseServiceKey: '',
+  databaseUrl: '',
+  supabasePublicBucket: 'retrace-public-items',
+  supabasePrivateBucket: 'retrace-private-originals',
   storageMode: 'local',
-  googleCloudProject: '',
+  mapProvider: 'osm',
   allowDemoSandboxReset: false,
+};
+
+const BLR_MG: GeoLocation = {
+  latitude: 12.9756,
+  longitude: 77.6066,
+  formattedAddress: 'MG Road Metro Station, Bengaluru, Karnataka, India',
+  city: 'Bengaluru',
+  country: 'India',
+  placeId: 'osm:blr-mg',
 };
 
 function makeFakeGeminiAdapter(): GeminiAdapter {
@@ -40,7 +55,7 @@ function makeFakeGeminiAdapter(): GeminiAdapter {
         materialOrTexture: 'canvas',
         distinctiveFeatures: ['front zipper pocket', 'worn corners'],
         conditionNotes: 'used',
-        keywords: ['black', 'backpack', 'campus'],
+        keywords: ['black', 'backpack', 'metro'],
       },
       concealedTraits: params.privateNotes ? [params.privateNotes] : ['red origami keychain'],
       modelUsed: 'mock-verified-gemini',
@@ -109,15 +124,15 @@ describe('Context & Matching Agents', () => {
     const evalResult = evaluateContext(
       {
         category: 'Backpacks & Bags',
-        campusZoneId: 'science-block',
+        location: BLR_MG,
         occurredAt: new Date(now).toISOString(),
-        locationDetail: 'Lab 2',
+        locationDetail: 'Gate B bench',
       },
       {
         category: 'Backpacks & Bags',
-        campusZoneId: 'science-block',
+        location: BLR_MG,
         occurredAt: new Date(now - 48 * 3600 * 1000).toISOString(),
-        locationDetail: 'Lab 2',
+        locationDetail: 'Gate B bench',
       },
     );
     expect(evalResult.decision).toBe('TEMPORAL_ANOMALY');
@@ -132,12 +147,13 @@ describe('Context & Matching Agents', () => {
       title: 'Black Backpack',
       category: 'Backpacks & Bags',
       description: 'Black canvas backpack',
-      campusZoneId: 'science-block',
+      location: BLR_MG,
       locationDetail: '',
       occurredAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       reporterAlias: 'Alex',
       mediaId: null,
+      mediaUrl: null,
       hasImage: false,
       isDemoSeed: false,
       visualFingerprint: {
@@ -208,32 +224,28 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
       gemini: makeFakeGeminiAdapter(),
     });
 
-    // 1. Health check
     const healthRes = await request(app).get('/api/health');
     expect(healthRes.status).toBe(200);
     expect(healthRes.body.status).toBe('ok');
 
-    // 2. Seed backpack + decoy scenario
     const seedRes = await request(app).post('/api/demo/reset');
     expect(seedRes.status).toBe(200);
     expect(seedRes.body.seededFoundCount).toBe(2);
 
-    // 3. Public items never expose private vault fields
     const itemsRes = await request(app).get('/api/items');
     expect(itemsRes.status).toBe(200);
     expect(JSON.stringify(itemsRes.body)).not.toContain('origami');
     expect(JSON.stringify(itemsRes.body)).not.toContain('CS-2026');
 
-    // 4. Submit Lost JanSport backpack
     const lostRes = await request(app)
       .post('/api/items')
       .send({
         type: 'LOST',
         title: 'Black JanSport Backpack',
         category: 'Backpacks & Bags',
-        description: 'Lost my black canvas JanSport backpack with front zipper pocket near CS lab.',
-        campusZoneId: 'science-block',
-        locationDetail: '2nd floor study tables',
+        description: 'Lost my black canvas JanSport backpack with front zipper pocket near MG Road Metro.',
+        location: BLR_MG,
+        locationDetail: 'Platform Concourse Charging Bench, Gate B',
         occurredAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
         reporterAlias: 'Maya',
         privateNotes: 'Red origami crane keychain inside',
@@ -242,11 +254,9 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
     expect(lostRes.body.matches.length).toBeGreaterThanOrEqual(1);
     expect(lostRes.body.runs.length).toBe(4);
 
-    // Science Block JanSport should outrank Sports Complex Nike decoy
     const topMatch = lostRes.body.matches[0];
     expect(topMatch.foundItem.title).toContain('JanSport');
 
-    // 5. Start claim — must NOT leak expectedRubricHints
     const startRes = await request(app)
       .post(`/api/matches/${topMatch.id}/claim/start`)
       .send({ claimantAlias: 'Maya' });
@@ -255,7 +265,6 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
     expect(JSON.stringify(startRes.body)).not.toContain('expectedRubricHints');
     expect(JSON.stringify(startRes.body)).not.toContain('CS-2026');
 
-    // 6. Submit wrong answer first (attempt 1 of 2 -> REJECTED)
     const badSubmit = await request(app)
       .post(`/api/matches/${topMatch.id}/claim/submit`)
       .send({
@@ -269,7 +278,6 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
     expect(badSubmit.body.claim.verdict).toBe('REJECTED');
     expect(badSubmit.body.claim.handoverPin).toBeNull();
 
-    // 7. Submit real owner answers (attempt 2 of 2 -> AUTO_VERIFIED + PIN)
     const goodSubmit = await request(app)
       .post(`/api/matches/${topMatch.id}/claim/submit`)
       .send({
@@ -284,14 +292,12 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
     const pin = goodSubmit.body.claim.handoverPin;
     expect(pin).toMatch(/^[A-Z0-9]{6}$/);
 
-    // 8. Finder view hides raw answers AND hides handover PIN
     const finderMatches = await request(app).get('/api/matches?role=FINDER');
     expect(finderMatches.status).toBe(200);
     const matchedRecord = finderMatches.body.matches.find((m: { id: string }) => m.id === topMatch.id);
     expect(matchedRecord.claim.responses).toEqual([]);
     expect(matchedRecord.claim.handoverPin).toBeNull();
 
-    // 9. Wrong PIN fails, correct PIN completes recovery
     const wrongPin = await request(app)
       .post(`/api/claims/${goodSubmit.body.claim.id}/confirm-handover`)
       .send({ pin: 'WRONG1' });
@@ -323,37 +329,39 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
       gemini: noKeyGemini,
     });
 
-    // Multipart image upload (1x1 valid PNG header + buffer) + private vault note
-    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const validPng = await sharp({
+      create: { width: 12, height: 12, channels: 3, background: { r: 15, g: 45, b: 120 } },
+    })
+      .png()
+      .toBuffer();
+
     const foundRes = await request(app)
       .post('/api/items')
       .field('type', 'FOUND')
       .field('title', 'Blue Hydro Flask Bottle')
       .field('category', 'Personal Gear')
-      .field('description', 'Navy blue insulated water bottle found near library desk')
-      .field('campusZoneId', 'central-library')
-      .field('locationDetail', 'Quiet Study Room 3')
+      .field('description', 'Navy blue insulated water bottle found near station helpdesk')
+      .field('location', JSON.stringify(BLR_MG))
+      .field('locationDetail', 'Platform Gate B')
       .field('occurredAt', new Date().toISOString())
       .field('privateNotes', 'Sticker reads GO SOLAR on the bottom')
-      .attach('image', fakePng, { filename: 'bottle.png', contentType: 'image/png' });
+      .attach('image', validPng, { filename: 'bottle.png', contentType: 'image/png' });
 
     expect(foundRes.status).toBe(201);
     expect(foundRes.body.item.hasImage).toBe(true);
     expect(foundRes.body.runs[0].mode).toBe('FALLBACK');
 
-    // Verify backend-proxied media route streams it cleanly
     const mediaRes = await request(app).get(foundRes.body.item.mediaUrl);
     expect(mediaRes.status).toBe(200);
     expect(mediaRes.headers['x-content-type-options']).toBe('nosniff');
 
-    // Invalid MIME type rejected
     const badUpload = await request(app)
       .post('/api/items')
       .field('type', 'LOST')
       .field('title', 'Test Item')
       .field('category', 'Personal Gear')
       .field('description', 'Testing bad mime rejection cleanly')
-      .field('campusZoneId', 'central-library')
+      .field('location', JSON.stringify(BLR_MG))
       .field('occurredAt', new Date().toISOString())
       .attach('image', Buffer.from('not-an-image'), {
         filename: 'script.txt',
@@ -361,16 +369,15 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
       });
     expect(badUpload.status).toBe(400);
 
-    // Submit matching Lost bottle
     const lostRes = await request(app)
       .post('/api/items')
       .send({
         type: 'LOST',
         title: 'Navy Hydro Flask',
         category: 'Personal Gear',
-        description: 'Lost my navy blue insulated bottle in Central Library quiet study room',
-        campusZoneId: 'central-library',
-        locationDetail: 'Quiet Study Room 3',
+        description: 'Lost my navy blue insulated bottle near MG Road station Gate B',
+        location: BLR_MG,
+        locationDetail: 'Platform Gate B',
         occurredAt: new Date(Date.now() - 3600 * 1000).toISOString(),
       });
     expect(lostRes.status).toBe(201);
@@ -378,7 +385,6 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
 
     await request(app).post(`/api/matches/${matchId}/claim/start`).send({});
 
-    // Two failed attempts exhaust the 2-attempt cap
     await request(app)
       .post(`/api/matches/${matchId}/claim/submit`)
       .send({
@@ -402,7 +408,7 @@ describe('RETRACE AI End-to-End API & Privacy Isolation', () => {
       .send({
         responses: [
           { questionId: 'q-1', answer: 'GO SOLAR' },
-          { questionId: 'q-2', answer: 'Library' },
+          { questionId: 'q-2', answer: 'Metro' },
           { questionId: 'q-3', answer: 'Navy' },
         ],
       });

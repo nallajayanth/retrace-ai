@@ -1,6 +1,7 @@
 import {
   ClaimVerdict,
   ExecutionMode,
+  formatShortLocation,
   PublicItemDTO,
   VerificationQuestionPublic,
 } from '../../shared/domain.js';
@@ -74,7 +75,7 @@ function buildFallbackQuestions(
         .filter(Boolean)
         .join(' ') || foundItem.title;
 
-  const q3Expected = foundItem.locationDetail || foundItem.campusZoneId;
+  const q3Expected = foundItem.locationDetail || formatShortLocation(foundItem.location);
 
   const questions: VerificationQuestionPublic[] = [
     {
@@ -89,7 +90,7 @@ function buildFallbackQuestions(
     },
     {
       id: 'q-3',
-      prompt: 'Where specifically in the campus area (floor, room, or spot) did you last have it?',
+      prompt: 'Where specifically around that area (venue, transit stop, floor, or landmark) did you last have it?',
       traitType: 'CONTEXTUAL',
     },
   ];

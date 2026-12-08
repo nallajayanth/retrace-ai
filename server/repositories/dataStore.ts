@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Firestore } from '@google-cloud/firestore';
 import {
   AgentRunDTO,
+  calculateHaversineKm,
   ClaimVerdict,
   ConfidenceTier,
+  GeoLocation,
   ItemCategory,
   ItemStatus,
   ItemType,
@@ -15,6 +16,7 @@ import {
   VisualFingerprint,
 } from '../../shared/domain.js';
 import { AppConfig } from '../config/env.js';
+import { SupabaseDataStore } from './supabaseDataStore.js';
 
 export interface StoredItemRecord {
   id: string;
@@ -23,12 +25,13 @@ export interface StoredItemRecord {
   title: string;
   category: ItemCategory;
   description: string;
-  campusZoneId: string;
+  location: GeoLocation;
   locationDetail: string;
   occurredAt: string;
   createdAt: string;
   reporterAlias: string;
   mediaId: string | null;
+  mediaUrl: string | null;
   hasImage: boolean;
   isDemoSeed: boolean;
   isDemoSession?: boolean;
@@ -54,6 +57,7 @@ export interface StoredMatchRecord {
   supportingEvidence: string[];
   conflictingEvidence: string[];
   missingSignals: string[];
+  distanceKm?: number | null;
   status: MatchStatus;
   createdAt: string;
 }
@@ -77,26 +81,63 @@ export interface StoredClaimRecord {
   verdictScore: number | null;
   verdictRationale: string | null;
   handoverPin: string | null;
-  handoverDesk: string | null;
+  handoverLocation: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface StoredMediaRecord {
-  id: string;
-  mimeType: string;
-  base64Data: string;
+export interface VerificationAttemptRecord {
+  claimId: string;
+  attemptNumber: number;
+  responses: Array<{ questionId: string; answer: string }>;
+  perQuestionScores: StoredClaimRecord['perQuestionScores'];
+  verdict: ClaimVerdict;
+  verdictScore: number;
+  rationale: string;
+  injectionDetected: boolean;
   createdAt: string;
 }
 
+export interface StoredMediaRecord {
+  id: string;
+  itemId?: string | null;
+  itemType?: ItemType | null;
+  publicBucket?: string;
+  publicPath?: string;
+  publicUrl?: string;
+  privateBucket?: string;
+  privatePath?: string;
+  mimeType: string;
+  byteSize?: number;
+  exifStripped?: boolean;
+  base64Data?: string;
+  privateBase64Data?: string;
+  createdAt: string;
+}
+
+export interface NearbySearchParams {
+  latitude: number;
+  longitude: number;
+  radiusKm: number;
+  type?: ItemType;
+  category?: ItemCategory;
+  limit?: number;
+}
+
+export interface NearbyItemResult {
+  item: StoredItemRecord;
+  distanceKm: number;
+}
+
 export interface DataStore {
-  readonly backendName: 'firestore' | 'local-json' | 'memory';
+  readonly backendName: 'supabase' | 'local-json' | 'memory';
   checkConnectivity(): Promise<boolean>;
 
   saveItem(item: StoredItemRecord): Promise<void>;
   getItem(id: string): Promise<StoredItemRecord | null>;
   listItems(): Promise<StoredItemRecord[]>;
   updateItemStatus(id: string, status: ItemStatus): Promise<void>;
+  searchNearbyItems(params: NearbySearchParams): Promise<NearbyItemResult[]>;
 
   saveVault(vault: StoredVaultRecord): Promise<void>;
   getVault(itemId: string): Promise<StoredVaultRecord | null>;
@@ -110,6 +151,8 @@ export interface DataStore {
   getClaim(id: string): Promise<StoredClaimRecord | null>;
   getClaimByMatchId(matchId: string): Promise<StoredClaimRecord | null>;
   listClaims(): Promise<StoredClaimRecord[]>;
+  saveVerificationAttempt(attempt: VerificationAttemptRecord): Promise<void>;
+  listVerificationAttempts(claimId: string): Promise<VerificationAttemptRecord[]>;
 
   saveAgentRun(run: AgentRunDTO): Promise<void>;
   listAgentRuns(limit?: number): Promise<AgentRunDTO[]>;
@@ -130,6 +173,7 @@ interface LocalDbSnapshot {
   item_vaults: Record<string, StoredVaultRecord>;
   matches: Record<string, StoredMatchRecord>;
   claims: Record<string, StoredClaimRecord>;
+  verification_attempts: VerificationAttemptRecord[];
   agent_runs: Record<string, AgentRunDTO>;
   notifications: Record<string, NotificationDTO>;
   report_media: Record<string, StoredMediaRecord>;
@@ -141,6 +185,7 @@ function emptySnapshot(): LocalDbSnapshot {
     item_vaults: {},
     matches: {},
     claims: {},
+    verification_attempts: [],
     agent_runs: {},
     notifications: {},
     report_media: {},
@@ -212,6 +257,21 @@ export class LocalDataStore implements DataStore {
     }
   }
 
+  async searchNearbyItems(params: NearbySearchParams): Promise<NearbyItemResult[]> {
+    await this.ensureLoaded();
+    const limit = Math.max(1, Math.min(params.limit ?? 60, 200));
+    const origin = { latitude: params.latitude, longitude: params.longitude };
+    return Object.values(this.data.items)
+      .filter((item) => (!params.type || item.type === params.type) && (!params.category || item.category === params.category))
+      .map((item) => ({
+        item: structuredClone(item),
+        distanceKm: calculateHaversineKm(origin, item.location),
+      }))
+      .filter((entry) => entry.distanceKm <= Math.max(params.radiusKm, 0.1))
+      .sort((a, b) => a.distanceKm - b.distanceKm || b.item.createdAt.localeCompare(a.item.createdAt))
+      .slice(0, limit);
+  }
+
   async saveVault(vault: StoredVaultRecord): Promise<void> {
     await this.ensureLoaded();
     this.data.item_vaults[vault.itemId] = structuredClone(vault);
@@ -225,6 +285,12 @@ export class LocalDataStore implements DataStore {
 
   async saveMatch(match: StoredMatchRecord): Promise<void> {
     await this.ensureLoaded();
+    const existingDuplicate = Object.values(this.data.matches).find(
+      (m) => m.lostItemId === match.lostItemId && m.foundItemId === match.foundItemId && m.id !== match.id,
+    );
+    if (existingDuplicate) {
+      delete this.data.matches[existingDuplicate.id];
+    }
     this.data.matches[match.id] = structuredClone(match);
     await this.persist();
   }
@@ -269,6 +335,20 @@ export class LocalDataStore implements DataStore {
   async listClaims(): Promise<StoredClaimRecord[]> {
     await this.ensureLoaded();
     return Object.values(this.data.claims).map((c) => structuredClone(c));
+  }
+
+  async saveVerificationAttempt(attempt: VerificationAttemptRecord): Promise<void> {
+    await this.ensureLoaded();
+    this.data.verification_attempts.push(structuredClone(attempt));
+    await this.persist();
+  }
+
+  async listVerificationAttempts(claimId: string): Promise<VerificationAttemptRecord[]> {
+    await this.ensureLoaded();
+    return this.data.verification_attempts
+      .filter((a) => a.claimId === claimId)
+      .sort((a, b) => a.attemptNumber - b.attemptNumber)
+      .map((a) => structuredClone(a));
   }
 
   async saveAgentRun(run: AgentRunDTO): Promise<void> {
@@ -339,9 +419,16 @@ export class LocalDataStore implements DataStore {
     for (const mId of demoMatchIds) {
       delete this.data.matches[mId];
     }
+    const removedClaimIds = new Set<string>();
     for (const [cId, claim] of Object.entries(this.data.claims)) {
-      if (demoMatchIds.has(claim.matchId)) delete this.data.claims[cId];
+      if (demoMatchIds.has(claim.matchId)) {
+        removedClaimIds.add(cId);
+        delete this.data.claims[cId];
+      }
     }
+    this.data.verification_attempts = this.data.verification_attempts.filter(
+      (a) => !removedClaimIds.has(a.claimId),
+    );
     for (const [nId, notif] of Object.entries(this.data.notifications)) {
       if (demoItemIds.has(notif.itemId)) delete this.data.notifications[nId];
     }
@@ -360,213 +447,19 @@ export class LocalDataStore implements DataStore {
   }
 }
 
-export class FirestoreDataStore implements DataStore {
-  readonly backendName = 'firestore' as const;
-  private readonly db: Firestore;
-
-  constructor(projectId?: string) {
-    this.db = new Firestore({
-      ...(projectId ? { projectId } : {}),
-      ignoreUndefinedProperties: true,
-    });
-  }
-
-  async checkConnectivity(): Promise<boolean> {
-    try {
-      await this.db.collection('items').limit(1).get();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async saveItem(item: StoredItemRecord): Promise<void> {
-    await this.db.collection('items').doc(item.id).set(item);
-  }
-
-  async getItem(id: string): Promise<StoredItemRecord | null> {
-    const snap = await this.db.collection('items').doc(id).get();
-    return snap.exists ? (snap.data() as StoredItemRecord) : null;
-  }
-
-  async listItems(): Promise<StoredItemRecord[]> {
-    const snap = await this.db.collection('items').orderBy('createdAt', 'desc').limit(100).get();
-    return snap.docs.map((d) => d.data() as StoredItemRecord);
-  }
-
-  async updateItemStatus(id: string, status: ItemStatus): Promise<void> {
-    await this.db.collection('items').doc(id).update({ status });
-  }
-
-  async saveVault(vault: StoredVaultRecord): Promise<void> {
-    await this.db.collection('item_vaults').doc(vault.itemId).set(vault);
-  }
-
-  async getVault(itemId: string): Promise<StoredVaultRecord | null> {
-    const snap = await this.db.collection('item_vaults').doc(itemId).get();
-    return snap.exists ? (snap.data() as StoredVaultRecord) : null;
-  }
-
-  async saveMatch(match: StoredMatchRecord): Promise<void> {
-    await this.db.collection('matches').doc(match.id).set(match);
-  }
-
-  async getMatch(id: string): Promise<StoredMatchRecord | null> {
-    const snap = await this.db.collection('matches').doc(id).get();
-    return snap.exists ? (snap.data() as StoredMatchRecord) : null;
-  }
-
-  async listMatches(): Promise<StoredMatchRecord[]> {
-    const snap = await this.db.collection('matches').orderBy('overallScore', 'desc').limit(100).get();
-    return snap.docs.map((d) => d.data() as StoredMatchRecord);
-  }
-
-  async updateMatchStatus(id: string, status: MatchStatus): Promise<void> {
-    await this.db.collection('matches').doc(id).update({ status });
-  }
-
-  async saveClaim(claim: StoredClaimRecord): Promise<void> {
-    await this.db.collection('claims').doc(claim.id).set(claim);
-  }
-
-  async getClaim(id: string): Promise<StoredClaimRecord | null> {
-    const snap = await this.db.collection('claims').doc(id).get();
-    return snap.exists ? (snap.data() as StoredClaimRecord) : null;
-  }
-
-  async getClaimByMatchId(matchId: string): Promise<StoredClaimRecord | null> {
-    const snap = await this.db.collection('claims').where('matchId', '==', matchId).limit(1).get();
-    if (snap.empty) return null;
-    return snap.docs[0].data() as StoredClaimRecord;
-  }
-
-  async listClaims(): Promise<StoredClaimRecord[]> {
-    const snap = await this.db.collection('claims').limit(100).get();
-    return snap.docs.map((d) => d.data() as StoredClaimRecord);
-  }
-
-  async saveAgentRun(run: AgentRunDTO): Promise<void> {
-    await this.db.collection('agent_runs').doc(run.id).set(run);
-  }
-
-  async listAgentRuns(limit = 60): Promise<AgentRunDTO[]> {
-    const snap = await this.db.collection('agent_runs').orderBy('createdAt', 'desc').limit(limit).get();
-    return snap.docs.map((d) => d.data() as AgentRunDTO);
-  }
-
-  async saveNotification(notification: NotificationDTO): Promise<void> {
-    await this.db.collection('notifications').doc(notification.id).set(notification);
-  }
-
-  async listNotifications(limit = 40): Promise<NotificationDTO[]> {
-    const snap = await this.db
-      .collection('notifications')
-      .orderBy('createdAt', 'desc')
-      .limit(limit)
-      .get();
-    return snap.docs.map((d) => d.data() as NotificationDTO);
-  }
-
-  async markNotificationRead(id: string): Promise<void> {
-    await this.db.collection('notifications').doc(id).update({ read: true });
-  }
-
-  async saveMediaRecord(media: StoredMediaRecord): Promise<void> {
-    await this.db.collection('report_media').doc(media.id).set(media);
-  }
-
-  async getMediaRecord(id: string): Promise<StoredMediaRecord | null> {
-    const snap = await this.db.collection('report_media').doc(id).get();
-    return snap.exists ? (snap.data() as StoredMediaRecord) : null;
-  }
-
-  async clearDemoSeedData(): Promise<void> {
-    const [seedSnap, sessionSnap] = await Promise.all([
-      this.db.collection('items').where('isDemoSeed', '==', true).get(),
-      this.db.collection('items').where('isDemoSession', '==', true).get(),
-    ]);
-    const allDemoDocs = new Map(
-      [...seedSnap.docs, ...sessionSnap.docs].map((d) => [d.id, d]),
-    );
-    const demoIds = new Set(allDemoDocs.keys());
-    if (demoIds.size === 0) return;
-
-    const batch = this.db.batch();
-    for (const doc of allDemoDocs.values()) {
-      const item = doc.data() as StoredItemRecord;
-      if (item.mediaId) {
-        batch.delete(this.db.collection('report_media').doc(item.mediaId));
-      }
-      batch.delete(doc.ref);
-      batch.delete(this.db.collection('item_vaults').doc(doc.id));
-    }
-
-    const matchesSnap = await this.db.collection('matches').get();
-    const demoMatchIds = new Set<string>();
-    for (const mDoc of matchesSnap.docs) {
-      const m = mDoc.data() as StoredMatchRecord;
-      if (demoIds.has(m.lostItemId) || demoIds.has(m.foundItemId)) {
-        demoMatchIds.add(mDoc.id);
-        batch.delete(mDoc.ref);
-      }
-    }
-
-    const claimsSnap = await this.db.collection('claims').get();
-    for (const cDoc of claimsSnap.docs) {
-      const c = cDoc.data() as StoredClaimRecord;
-      if (demoMatchIds.has(c.matchId)) batch.delete(cDoc.ref);
-    }
-
-    const notifSnap = await this.db.collection('notifications').get();
-    for (const nDoc of notifSnap.docs) {
-      const n = nDoc.data() as NotificationDTO;
-      if (demoIds.has(n.itemId)) batch.delete(nDoc.ref);
-    }
-
-    const runsSnap = await this.db.collection('agent_runs').get();
-    for (const rDoc of runsSnap.docs) {
-      const r = rDoc.data() as AgentRunDTO;
-      if ((r.itemId && demoIds.has(r.itemId)) || (r.matchId && demoMatchIds.has(r.matchId))) {
-        batch.delete(rDoc.ref);
-      }
-    }
-
-    await batch.commit();
-  }
-
-  async clearAll(): Promise<void> {
-    const collections = [
-      'items',
-      'item_vaults',
-      'matches',
-      'claims',
-      'agent_runs',
-      'notifications',
-      'report_media',
-    ];
-    for (const col of collections) {
-      const snap = await this.db.collection(col).limit(200).get();
-      if (!snap.empty) {
-        const batch = this.db.batch();
-        snap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-    }
-  }
-}
-
 export function createDataStore(config: AppConfig): DataStore {
-  const shouldUseFirestore =
-    config.storageMode === 'firestore' ||
-    (config.storageMode === 'auto' &&
-      Boolean(
-        process.env.K_SERVICE ||
-          config.googleCloudProject ||
-          process.env.GOOGLE_APPLICATION_CREDENTIALS,
-      ));
+  const shouldUseSupabase =
+    (config.storageMode === 'supabase' || config.storageMode === 'auto') &&
+    Boolean(config.supabaseUrl && config.supabaseServiceKey);
 
-  if (shouldUseFirestore) {
-    return new FirestoreDataStore(config.googleCloudProject || undefined);
+  if (shouldUseSupabase) {
+    return new SupabaseDataStore(config.supabaseUrl, config.supabaseServiceKey);
+  }
+
+  if (config.nodeEnv === 'production') {
+    throw new Error(
+      'Supabase credentials (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/SUPABASE_SECRET_KEY) are required in production',
+    );
   }
 
   return new LocalDataStore(path.resolve(process.cwd(), '.retrace-local-data', 'store.json'));

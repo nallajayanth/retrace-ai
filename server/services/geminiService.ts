@@ -1,7 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import {
+  formatShortLocation,
   ItemType,
+  jitterPublicCoordinate,
   PublicItemDTO,
   VerificationQuestionPublic,
   VisualFingerprint,
@@ -112,12 +114,14 @@ const GradingResponseSchema = z.object({
 });
 
 const PREFERRED_TEXT_ORDER = [
-  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.6-flash',
+  'gemini-3.7-flash',
   'gemini-4-argon',
   'gemini-4-neon',
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash',
 ];
 
 const PREFERRED_EMBEDDING_ORDER = [
@@ -160,7 +164,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
 
   constructor(private readonly config: AppConfig) {
     this.ai = config.geminiApiKey
-      ? new GoogleGenAI({ apiKey: config.geminiApiKey })
+      ? new GoogleGenAI({ apiKey: config.geminiApiKey, apiVersion: 'v1beta' })
       : null;
   }
 
@@ -247,7 +251,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
     return { configured: true, ...this.resolvedModels };
   }
 
-  private async withTimeout<T>(promise: Promise<T>, ms = 14000): Promise<T> {
+  private async withTimeout<T>(promise: Promise<T>, ms = 25000): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
@@ -275,7 +279,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
     if (!models.textModel) return null;
 
     const promptText = [
-      `You are the Vision Agent in RETRACE AI (a campus Lost & Found platform).`,
+      `You are the Vision Agent in RETRACE AI (a global Lost & Found platform).`,
       `Analyze this ${params.type} item report and extract:`,
       `1) "fingerprint": public structured visual attributes useful for matching.`,
       `2) "concealedTraits": 2-4 specific private/subtle ownership details (from the image or private notes) that should NEVER be shown publicly, only used to verify a claimant.`,
@@ -413,7 +417,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
       `Ask specific, short-answer questions that only the genuine owner would know.`,
       `Found Item Public Title: ${params.foundItem.title}`,
       `Found Item Public Description: ${params.foundItem.description}`,
-      `Found Location Zone: ${params.foundItem.campusZoneId} (${params.foundItem.locationDetail || 'general area'})`,
+      `Found Location Area: ${formatShortLocation(params.foundItem.location)} (${params.foundItem.locationDetail || 'general area'})`,
       `Private Ground-Truth Vault (DO NOT LEAK IN QUESTIONS): ${privateHints || 'Use subtle pocket/wear/accessory/content details'}`,
       `Lost Item Claim Context: ${params.lostItem.title} — ${params.lostItem.description}`,
       `Return ONLY valid JSON with 3 questions, each having prompt, traitType, and expectedDetail.`,
@@ -552,12 +556,16 @@ export function toPublicItemDTO(item: StoredItemRecord): PublicItemDTO {
     title: item.title,
     category: item.category,
     description: item.description,
-    campusZoneId: item.campusZoneId,
+    location: {
+      ...item.location,
+      latitude: jitterPublicCoordinate(item.location.latitude, item.id),
+      longitude: jitterPublicCoordinate(item.location.longitude, `${item.id}-lng`),
+    },
     locationDetail: item.locationDetail,
     occurredAt: item.occurredAt,
     createdAt: item.createdAt,
     reporterAlias: item.reporterAlias,
-    mediaUrl: item.mediaId ? `/api/media/${item.mediaId}` : null,
+    mediaUrl: item.mediaId ? item.mediaUrl || `/api/media/${item.mediaId}` : null,
     hasImage: item.hasImage,
     isDemoSeed: item.isDemoSeed,
     visualFingerprint: item.visualFingerprint,
@@ -583,7 +591,10 @@ export function toPublicClaimDTO(
     verdictScore: claim.verdictScore,
     verdictRationale: claim.verdictRationale,
     handoverPin: showPin ? claim.handoverPin : null,
-    handoverDesk: claim.verdict === 'AUTO_VERIFIED' || claim.verdict === 'RECOVERED' ? claim.handoverDesk : null,
+    handoverLocation:
+      claim.verdict === 'AUTO_VERIFIED' || claim.verdict === 'RECOVERED'
+        ? claim.handoverLocation
+        : null,
     updatedAt: claim.updatedAt,
   };
 }

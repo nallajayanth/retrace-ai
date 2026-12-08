@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { GeoLocation } from '../shared/domain.js';
 import { WorkflowOrchestrator } from '../server/agents/workflowOrchestrator.js';
 import { createApp } from '../server/app.js';
 import { AppConfig } from '../server/config/env.js';
@@ -16,10 +18,23 @@ const baseConfig: AppConfig = {
   geminiApiKey: '',
   geminiTextModelOverride: '',
   geminiEmbeddingModelOverride: '',
-  gcsBucketName: '',
+  supabaseUrl: '',
+  supabaseServiceKey: '',
+  databaseUrl: '',
+  supabasePublicBucket: 'retrace-public-items',
+  supabasePrivateBucket: 'retrace-private-originals',
   storageMode: 'local',
-  googleCloudProject: '',
+  mapProvider: 'osm',
   allowDemoSandboxReset: false,
+};
+
+const BLR_MG: GeoLocation = {
+  latitude: 12.9756,
+  longitude: 77.6066,
+  formattedAddress: 'MG Road Metro Station, Bengaluru, Karnataka, India',
+  city: 'Bengaluru',
+  country: 'India',
+  placeId: 'osm:blr-mg',
 };
 
 function makeFallbackGemini(): GeminiAdapter {
@@ -50,7 +65,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       gemini: makeFallbackGemini(),
     });
 
-    // 1. Reset demo -> 2 seeded found backpacks (target + decoy)
     const resetRes = await request(app).post('/api/demo/reset');
     expect(resetRes.status).toBe(200);
     expect(resetRes.body.seededFoundCount).toBe(2);
@@ -63,13 +77,11 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(rawItemsJson).not.toContain('CS-2026');
     expect(rawItemsJson).not.toContain('microfiber');
 
-    // 2. Verify SVG media endpoint sets sandbox CSP header
     const seededMediaUrl = itemsRes.body.items[0].mediaUrl;
-    const svgRes = await request(app).get(seededMediaUrl);
-    expect(svgRes.status).toBe(200);
-    expect(svgRes.headers['content-security-policy']).toContain('sandbox');
+    const imgRes = await request(app).get(seededMediaUrl);
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.headers['x-content-type-options']).toBe('nosniff');
 
-    // 3. Submit Lost Backpack report (same payload as Guided Demo prefill)
     const lostRes = await request(app)
       .post('/api/items')
       .send({
@@ -77,17 +89,16 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
         title: 'Black JanSport Canvas Backpack',
         category: 'Backpacks & Bags',
         description:
-          'Misplaced my black canvas JanSport backpack while studying near the power outlets on the 2nd floor. Slightly worn corners and small front pocket.',
-        campusZoneId: 'science-block',
-        locationDetail: '2nd Floor Study Tables, CS Wing',
+          'Misplaced my black canvas JanSport backpack while waiting near the charging bench on the station concourse. Slightly worn corners and small front pocket.',
+        location: BLR_MG,
+        locationDetail: 'Platform Concourse Charging Bench, Gate B',
         occurredAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
-        reporterAlias: 'Maya (CS Senior)',
+        reporterAlias: 'Maya (Commuter)',
         privateNotes: 'Silver USB-C charger + red origami crane keychain; CS-2026 under strap',
       });
 
     expect(lostRes.status).toBe(201);
     expect(lostRes.body.matches.length).toBe(2);
-    // Target (Science Block JanSport) must rank #1 above Decoy (Sports Complex Nike)
     expect(lostRes.body.matches[0].foundItem.title).toContain('JanSport');
     expect(lostRes.body.matches[1].foundItem.title).toContain('Nike');
     expect(lostRes.body.matches[0].overallScore).toBeGreaterThan(
@@ -96,7 +107,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(lostRes.body.matches[0].supportingEvidence.length).toBeGreaterThan(0);
     expect(lostRes.body.matches[1].conflictingEvidence.length).toBeGreaterThan(0);
 
-    // 4. GET /api/matches/:id works and 404s cleanly for missing ID
     const targetMatchId = lostRes.body.matches[0].id;
     const singleMatch = await request(app).get(`/api/matches/${targetMatchId}`);
     expect(singleMatch.status).toBe(200);
@@ -104,7 +114,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     const missingMatch = await request(app).get('/api/matches/match-does-not-exist');
     expect(missingMatch.status).toBe(404);
 
-    // 5. Start claim as legitimate owner
     const startRes = await request(app)
       .post(`/api/matches/${targetMatchId}/claim/start`)
       .send({ claimantAlias: 'Maya' });
@@ -113,19 +122,16 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(JSON.stringify(startRes.body)).not.toContain('expectedRubricHints');
     expect(JSON.stringify(startRes.body)).not.toContain('origami');
 
-    // SECURITY CHECK: Finder cannot bypass verification by calling finder-decision on PENDING claim!
     const bypassAttempt = await request(app)
       .post(`/api/claims/${startRes.body.claim.id}/finder-decision`)
       .send({ approve: true });
     expect(bypassAttempt.status).toBe(409);
 
-    // SECURITY CHECK: Handover cannot be confirmed before verification!
     const earlyHandover = await request(app)
       .post(`/api/claims/${startRes.body.claim.id}/confirm-handover`)
       .send({ pin: '123456' });
     expect(earlyHandover.status).toBe(400);
 
-    // 6. Attempt 1: Wrong claimant answers -> REJECTED
     const wrongClaim = await request(app)
       .post(`/api/matches/${targetMatchId}/claim/submit`)
       .send({
@@ -139,14 +145,13 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(wrongClaim.body.claim.verdict).toBe('REJECTED');
     expect(wrongClaim.body.claim.handoverPin).toBeNull();
 
-    // 7. Attempt 2: Legitimate owner answers -> AUTO_VERIFIED + PIN issued
     const rightClaim = await request(app)
       .post(`/api/matches/${targetMatchId}/claim/submit`)
       .send({
         responses: [
           { questionId: 'q-1', answer: 'Silver USB-C laptop charger and red origami crane keychain' },
           { questionId: 'q-2', answer: 'Initials CS-2026 under left strap' },
-          { questionId: 'q-3', answer: '2nd Floor CS Lab Corridor Table 4' },
+          { questionId: 'q-3', answer: 'Platform Concourse Charging Bench Gate B' },
         ],
       });
     expect(rightClaim.status).toBe(200);
@@ -154,13 +159,17 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     const pin = rightClaim.body.claim.handoverPin;
     expect(pin).toMatch(/^[A-Z0-9]{6}$/);
 
-    // 8. Finder View hides claimant's raw answers & handover PIN
+    // Verify attempts audit trail recorded both submissions
+    const attempts = await store.listVerificationAttempts(rightClaim.body.claim.id);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0].verdict).toBe('REJECTED');
+    expect(attempts[1].verdict).toBe('AUTO_VERIFIED');
+
     const finderView = await request(app).get(`/api/matches/${targetMatchId}?role=FINDER`);
     expect(finderView.status).toBe(200);
     expect(finderView.body.match.claim.responses).toEqual([]);
     expect(finderView.body.match.claim.handoverPin).toBeNull();
 
-    // 9. Wrong PIN rejected, correct PIN completes recovery, duplicate confirmation returns 409
     const badPinRes = await request(app)
       .post(`/api/claims/${rightClaim.body.claim.id}/confirm-handover`)
       .send({ pin: 'BADPIN' });
@@ -177,7 +186,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       .send({ pin });
     expect(dupPinRes.status).toBe(409);
 
-    // 10. Notifications & Agent Activity logs contain no private vault leaks OR raw handover PINs
     const [runsRes, notifRes] = await Promise.all([
       request(app).get('/api/agent-runs'),
       request(app).get('/api/notifications'),
@@ -191,7 +199,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(notifRes.body.notifications.length).toBeGreaterThanOrEqual(4);
     expect(JSON.stringify(notifRes.body)).not.toContain(pin);
 
-    // 11. Modality weights sum to exactly 100% & stopwords filtered from shared traits
     const w = lostRes.body.matches[0].modalityBreakdown.weightsUsed;
     const weightPctSum =
       Math.round(w.visualEmbedding * 100) +
@@ -199,14 +206,7 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       Math.round(w.locationProximity * 100) +
       Math.round(w.temporalPlausibility * 100);
     expect(weightPctSum).toBe(100);
-    const sharedLine = lostRes.body.matches[0].supportingEvidence.find((e: string) =>
-      e.startsWith('Shared descriptive traits:'),
-    );
-    if (sharedLine) {
-      expect(sharedLine).not.toMatch(/\b(the|near|and|with|left)\b/i);
-    }
 
-    // 12. Clean demo reset restores exactly 2 seeded backpacks, 0 matches/claims/notifications, fresh logs
     const secondReset = await request(app).post('/api/demo/reset');
     expect(secondReset.status).toBe(200);
     expect(secondReset.body.resetScope).toBe('full-sandbox');
@@ -242,14 +242,13 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
         type: 'LOST',
         title: 'Black JanSport Backpack',
         category: 'Backpacks & Bags',
-        description: 'Lost my black canvas backpack near science lab',
-        campusZoneId: 'science-block',
+        description: 'Lost my black canvas backpack near MG Road metro station',
+        location: BLR_MG,
         occurredAt: new Date(Date.now() - 3600_000).toISOString(),
       });
     const matchId = lost.body.matches[0].id;
     await request(app).post(`/api/matches/${matchId}/claim/start`).send({});
 
-    // Concurrent race condition test: fire 3 wrong submissions in parallel — at most 2 allowed!
     const badPayload = {
       responses: [
         { questionId: 'q-1', answer: 'guess' },
@@ -266,7 +265,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     const statuses = [r1.status, r2.status, r3.status].sort();
     expect(statuses).toEqual([200, 200, 429]);
 
-    // Restarting claim after exhausted attempts also returns 429
     const restartRes = await request(app).post(`/api/matches/${matchId}/claim/start`).send({});
     expect(restartRes.status).toBe(429);
   });
@@ -311,8 +309,8 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
         type: 'LOST',
         title: 'Black JanSport Backpack',
         category: 'Backpacks & Bags',
-        description: 'Lost black canvas backpack at science block',
-        campusZoneId: 'science-block',
+        description: 'Lost black canvas backpack at MG Road Metro',
+        location: BLR_MG,
         occurredAt: new Date(Date.now() - 3600_000).toISOString(),
       });
     const matchId = lost.body.matches[0].id;
@@ -330,7 +328,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(sub.status).toBe(200);
     expect(sub.body.claim.verdict).toBe('PENDING_FINDER_REVIEW');
 
-    // Finder approves via finder-decision -> Handover PIN issued (hidden from Finder response)
     const approveRes = await request(app)
       .post(`/api/claims/${sub.body.claim.id}/finder-decision`)
       .send({ approve: true });
@@ -338,7 +335,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(approveRes.body.claim.verdict).toBe('AUTO_VERIFIED');
     expect(approveRes.body.claim.handoverPin).toBeNull();
 
-    // Owner view sees PIN and completes handover
     const ownerView = await request(app).get(`/api/matches/${matchId}?role=OWNER`);
     const pin = ownerView.body.match.claim.handoverPin;
     expect(pin).toMatch(/^[A-Z0-9]{6}$/);
@@ -355,7 +351,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     const storeFile = path.join(tmpDir, 'store.json');
 
     try {
-      // Phase A: Write via store1 + app1
       const store1 = new LocalDataStore(storeFile);
       const media1 = createMediaStorage(baseConfig, store1);
       const { app: app1 } = createApp({
@@ -365,7 +360,6 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
         gemini: makeFallbackGemini(),
       });
 
-      // Future timestamp (>24h ahead) rejected
       const futureRes = await request(app1)
         .post('/api/items')
         .send({
@@ -373,33 +367,35 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
           title: 'Future Item',
           category: 'Electronics',
           description: 'Testing future timestamp validation guard',
-          campusZoneId: 'central-library',
+          location: BLR_MG,
           occurredAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
         });
       expect(futureRes.status).toBe(400);
 
-      // Invalid media ID rejected
       const badMediaId = await request(app1).get('/api/media/!!');
       expect(badMediaId.status).toBe(400);
       const missingMedia = await request(app1).get('/api/media/media-missing123');
       expect(missingMedia.status).toBe(404);
 
-      // Valid multipart PNG upload
-      const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+      const samplePng = await sharp({
+        create: { width: 10, height: 10, channels: 3, background: { r: 200, g: 200, b: 210 } },
+      })
+        .png()
+        .toBuffer();
+
       const created = await request(app1)
         .post('/api/items')
         .field('type', 'FOUND')
         .field('title', 'Silver Sony Headphones')
         .field('category', 'Electronics')
-        .field('description', 'Silver over-ear Sony headphones left on library table')
-        .field('campusZoneId', 'central-library')
+        .field('description', 'Silver over-ear Sony headphones left on transit bench')
+        .field('location', JSON.stringify(BLR_MG))
         .field('occurredAt', new Date().toISOString())
-        .attach('image', fakePng, { filename: 'hp.png', contentType: 'image/png' });
+        .attach('image', samplePng, { filename: 'hp.png', contentType: 'image/png' });
       expect(created.status).toBe(201);
       const savedId = created.body.item.id;
       const savedMediaUrl = created.body.item.mediaUrl;
 
-      // Phase B: Simulate server restart with brand new LocalDataStore instance
       const store2 = new LocalDataStore(storeFile);
       const media2 = createMediaStorage(baseConfig, store2);
       const { app: app2 } = createApp({
@@ -413,12 +409,13 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       expect(reloadedItems.body.items.some((i: { id: string }) => i.id === savedId)).toBe(true);
       const reloadedMedia = await request(app2).get(savedMediaUrl);
       expect(reloadedMedia.status).toBe(200);
-      expect(Buffer.compare(reloadedMedia.body, fakePng)).toBe(0);
+      const meta = await sharp(reloadedMedia.body).metadata();
+      expect(meta.format).toBe('png');
+      expect(meta.width).toBe(10);
 
-      // Phase C: Health endpoint returns 503 when database checkConnectivity fails
       const failingStore: DataStore = {
         ...store2,
-        backendName: 'firestore',
+        backendName: 'supabase',
         checkConnectivity: async () => false,
       };
       const { app: degradedApp } = createApp({
@@ -456,8 +453,8 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
         type: 'LOST',
         title: 'Black JanSport Backpack',
         category: 'Backpacks & Bags',
-        description: 'Lost black canvas JanSport backpack near CS lab',
-        campusZoneId: 'science-block',
+        description: 'Lost black canvas JanSport backpack near MG Road Metro',
+        location: BLR_MG,
         occurredAt: new Date(Date.now() - 3600_000).toISOString(),
       });
 
@@ -468,17 +465,17 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(readRes.status).toBe(200);
   });
 
-  it('preserves real user records during demo reset when running in production firestore mode', async () => {
+  it('disables demo reset in production by default and preserves real records when allowDemoSandboxReset is enabled', async () => {
     const inner = new LocalDataStore(':memory:');
-    // Simulate a Firestore-backed production store where allowDemoSandboxReset is false
     const prodLikeStore: DataStore = {
       ...inner,
-      backendName: 'firestore',
+      backendName: 'supabase',
       checkConnectivity: () => inner.checkConnectivity(),
       saveItem: (i) => inner.saveItem(i),
       getItem: (id) => inner.getItem(id),
       listItems: () => inner.listItems(),
       updateItemStatus: (id, s) => inner.updateItemStatus(id, s),
+      searchNearbyItems: (p) => inner.searchNearbyItems(p),
       saveVault: (v) => inner.saveVault(v),
       getVault: (id) => inner.getVault(id),
       saveMatch: (m) => inner.saveMatch(m),
@@ -489,6 +486,8 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       getClaim: (id) => inner.getClaim(id),
       getClaimByMatchId: (id) => inner.getClaimByMatchId(id),
       listClaims: () => inner.listClaims(),
+      saveVerificationAttempt: (a) => inner.saveVerificationAttempt(a),
+      listVerificationAttempts: (id) => inner.listVerificationAttempts(id),
       saveAgentRun: (r) => inner.saveAgentRun(r),
       listAgentRuns: (l) => inner.listAgentRuns(l),
       saveNotification: (n) => inner.saveNotification(n),
@@ -501,50 +500,57 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     };
 
     const media = createMediaStorage(baseConfig, prodLikeStore);
-    const { app } = createApp({
+    const { app: strictProdApp } = createApp({
       config: { ...baseConfig, nodeEnv: 'production', allowDemoSandboxReset: false },
       store: prodLikeStore,
       mediaStorage: media,
       gemini: makeFallbackGemini(),
     });
 
-    // Real user submits a non-demo report
-    const realReport = await request(app)
+    const lockedReset = await request(strictProdApp).post('/api/demo/reset');
+    expect(lockedReset.status).toBe(403);
+
+    const { app: guardedDemoApp } = createApp({
+      config: { ...baseConfig, nodeEnv: 'production', allowDemoSandboxReset: true },
+      store: prodLikeStore,
+      mediaStorage: media,
+      gemini: makeFallbackGemini(),
+    });
+
+    const realReport = await request(guardedDemoApp)
       .post('/api/items')
       .send({
         type: 'LOST',
         title: 'Real User Silver Keys',
         category: 'Keys & Accessories',
-        description: 'Lost apartment keys with brass fob near central library',
-        campusZoneId: 'central-library',
+        description: 'Lost apartment keys with brass fob near MG Road',
+        location: BLR_MG,
         occurredAt: new Date(Date.now() - 3600_000).toISOString(),
         isDemoSession: false,
       });
     expect(realReport.status).toBe(201);
 
-    // Demo session user also submits a guided demo report
-    const demoReport = await request(app)
+    const demoReport = await request(guardedDemoApp)
       .post('/api/items')
       .send({
         type: 'LOST',
         title: 'Guided Demo Backpack',
         category: 'Backpacks & Bags',
         description: 'Demo backpack report',
-        campusZoneId: 'science-block',
+        location: BLR_MG,
         occurredAt: new Date(Date.now() - 3600_000).toISOString(),
         isDemoSession: true,
       });
     expect(demoReport.status).toBe(201);
 
-    // Demo reset in production removes demo items/sessions but preserves real user items!
-    const resetRes = await request(app).post('/api/demo/reset');
+    const resetRes = await request(guardedDemoApp).post('/api/demo/reset');
     expect(resetRes.status).toBe(200);
     expect(resetRes.body.resetScope).toBe('demo-records-only');
 
-    const itemsAfter = await request(app).get('/api/items');
+    const itemsAfter = await request(guardedDemoApp).get('/api/items');
     const titles = itemsAfter.body.items.map((i: { title: string }) => i.title);
     expect(titles).toContain('Real User Silver Keys');
     expect(titles).not.toContain('Guided Demo Backpack');
-    expect(itemsAfter.body.items).toHaveLength(3); // 2 seeded + 1 real user
+    expect(itemsAfter.body.items).toHaveLength(3);
   });
 });

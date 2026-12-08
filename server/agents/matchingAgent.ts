@@ -170,7 +170,6 @@ export function scoreCandidateMatch(
     );
   }
 
-  // Dynamic re-weighting across ONLY provided attribute dimensions (missing evidence adds 0)
   const attrParts: Array<{ score: number; weight: number }> = [
     { score: featureOverlap.score, weight: 0.45 },
   ];
@@ -187,7 +186,7 @@ export function scoreCandidateMatch(
     ),
   );
 
-  // 3. Modality-Aware Dynamic Re-Weighting
+  // 3. Modality-Aware Dynamic Re-Weighting (location is a weighted evidence signal, not a hard gate)
   const baseWeights = {
     visualEmbedding: rawEmbeddingSim !== null ? (bothHaveImages ? 0.35 : 0.22) : 0,
     attributeMatch: 0.28,
@@ -202,7 +201,6 @@ export function scoreCandidateMatch(
     contextEval.locationScore * weightsUsed.locationProximity +
     contextEval.temporalScore * weightsUsed.temporalPlausibility;
 
-  // Apply explicit conflict penalties so divergent attributes genuinely lower confidence
   const conflictCount =
     (brandConflict ? 1 : 0) + (colorConflict ? 1 : 0) + (materialConflict ? 1 : 0);
   if (conflictCount > 0) {
@@ -215,20 +213,18 @@ export function scoreCandidateMatch(
     );
   }
 
-  // Guardrails against misleading scores on hard contradictions or implausible context
+  // Guardrails ONLY on true hard contradictions (category mismatch or found-before-lost anomaly)
   if (contextEval.decision === 'CATEGORY_MISMATCH') {
     overallScore = Math.min(overallScore, 0.24);
   } else if (contextEval.decision === 'TEMPORAL_ANOMALY' || contextEval.hardContradiction) {
     overallScore = Math.min(overallScore, 0.38);
-  } else if (contextEval.decision === 'LOW_PROXIMITY') {
-    overallScore = Math.min(overallScore, 0.56);
   }
 
   overallScore = Math.max(0, Math.min(1, overallScore));
 
   // 4. Evidence Completeness (honest uncertainty reporting)
-  let completeness = 0.25; // baseline text + category
-  completeness += 0.15; // campus zone + timestamp always validated
+  let completeness = 0.25;
+  completeness += 0.15; // geo coordinates + timestamp validated
   if (bothHaveImages) completeness += 0.3;
   else if (lostItem.hasImage || foundItem.hasImage) completeness += 0.15;
   if (lostBrand || foundBrand) completeness += 0.1;
@@ -238,12 +234,7 @@ export function scoreCandidateMatch(
   completeness = Math.min(1, Number(completeness.toFixed(2)));
 
   let confidenceTier: ConfidenceTier = 'INSUFFICIENT_EVIDENCE';
-  if (
-    !contextEval.hardContradiction &&
-    contextEval.decision !== 'LOW_PROXIMITY' &&
-    overallScore >= 0.72 &&
-    completeness >= 0.6
-  ) {
+  if (!contextEval.hardContradiction && overallScore >= 0.72 && completeness >= 0.6) {
     confidenceTier = 'HIGH_EVIDENCE';
   } else if (!contextEval.hardContradiction && overallScore >= 0.5 && completeness >= 0.45) {
     confidenceTier = 'MODERATE_EVIDENCE';
@@ -268,6 +259,7 @@ export function scoreCandidateMatch(
     supportingEvidence,
     conflictingEvidence,
     missingSignals,
+    distanceKm: contextEval.distanceKm,
     status: 'CANDIDATE',
     createdAt: new Date().toISOString(),
   };

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { GeoLocation } from '../shared/domain.js';
 import { evaluateContext } from '../server/agents/contextAgent.js';
 import { cosineSimilarity, scoreCandidateMatch } from '../server/agents/matchingAgent.js';
 import {
   emitMatchNotifications,
   generateHandoverPin,
   issueHandoverAndNotify,
-  selectNeutralHandoverDesk,
+  selectNeutralHandoverLocation,
 } from '../server/agents/recoveryCoordinator.js';
 import {
   applyVerificationGate,
@@ -16,6 +17,33 @@ import { runVisionAgent } from '../server/agents/visionAgent.js';
 import { LocalDataStore, StoredClaimRecord, StoredItemRecord } from '../server/repositories/dataStore.js';
 import { GeminiAdapter, toPublicItemDTO } from '../server/services/geminiService.js';
 
+const BLR_MG_ROAD: GeoLocation = {
+  latitude: 12.9756,
+  longitude: 77.6066,
+  formattedAddress: 'MG Road Metro Station, Bengaluru, Karnataka, India',
+  city: 'Bengaluru',
+  country: 'India',
+  placeId: 'osm:blr-mg',
+};
+
+const BLR_INDIRANAGAR: GeoLocation = {
+  latitude: 12.9784,
+  longitude: 77.6408,
+  formattedAddress: 'Indiranagar Metro Station, Bengaluru, Karnataka, India',
+  city: 'Bengaluru',
+  country: 'India',
+  placeId: 'osm:blr-ind',
+};
+
+const MUMBAI_AIRPORT: GeoLocation = {
+  latitude: 19.0896,
+  longitude: 72.8656,
+  formattedAddress: 'CSMIA Terminal 2, Mumbai, Maharashtra, India',
+  city: 'Mumbai',
+  country: 'India',
+  placeId: 'osm:bom-t2',
+};
+
 function makeItem(overrides: Partial<StoredItemRecord> = {}): StoredItemRecord {
   return {
     id: 'item-base',
@@ -24,12 +52,13 @@ function makeItem(overrides: Partial<StoredItemRecord> = {}): StoredItemRecord {
     title: 'Black Canvas Backpack (JanSport)',
     category: 'Backpacks & Bags',
     description: 'Black canvas JanSport backpack with front zipper pocket and worn corners',
-    campusZoneId: 'science-block',
-    locationDetail: '2nd Floor CS Lab Corridor, Table 4',
+    location: BLR_MG_ROAD,
+    locationDetail: 'Platform Concourse Charging Bench, Gate B',
     occurredAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
     createdAt: new Date().toISOString(),
     reporterAlias: 'Tester',
     mediaId: null,
+    mediaUrl: null,
     hasImage: false,
     isDemoSeed: false,
     visualFingerprint: {
@@ -93,7 +122,7 @@ describe('1. Vision Agent Unit Tests', () => {
       type: 'FOUND',
       title: 'Silver MacBook',
       category: 'Electronics',
-      description: 'Found laptop in library',
+      description: 'Found laptop at airport lounge',
       privateNotes: 'Scratch near USB port',
       imageBase64: 'AAAA',
       imageMimeType: 'image/png',
@@ -117,7 +146,7 @@ describe('1. Vision Agent Unit Tests', () => {
       type: 'FOUND',
       title: 'Black JanSport Backpack',
       category: 'Backpacks & Bags',
-      description: 'Black canvas backpack near science lab',
+      description: 'Black canvas backpack near metro concourse',
       privateNotes: 'Red origami keychain inside front pocket; initials CS-2026 under strap',
     });
 
@@ -130,38 +159,42 @@ describe('1. Vision Agent Unit Tests', () => {
   });
 });
 
-describe('2. Context Agent Unit Tests', () => {
+describe('2. Global Context Agent Unit Tests', () => {
   const baseTime = Date.now();
 
-  it('scores same campus zone + tight timeline as PLAUSIBLE (1.0 / 1.0)', () => {
+  it('scores same coordinates + tight timeline as PLAUSIBLE (1.0 / 1.0)', () => {
     const res = evaluateContext(
-      makeItem({ campusZoneId: 'science-block', occurredAt: new Date(baseTime - 3600_000).toISOString() }),
-      makeItem({ campusZoneId: 'science-block', occurredAt: new Date(baseTime).toISOString() }),
+      makeItem({ location: BLR_MG_ROAD, occurredAt: new Date(baseTime - 3600_000).toISOString() }),
+      makeItem({ location: BLR_MG_ROAD, occurredAt: new Date(baseTime).toISOString() }),
     );
     expect(res.decision).toBe('PLAUSIBLE');
     expect(res.locationScore).toBe(1);
     expect(res.temporalScore).toBe(1);
+    expect(res.distanceKm).toBe(0);
     expect(res.hardContradiction).toBe(false);
   });
 
-  it('scores adjacent 1-hop zone cleanly', () => {
+  it('scores close metro proximity (~3.7 km) cleanly without flagging contradiction', () => {
     const res = evaluateContext(
-      makeItem({ campusZoneId: 'science-block' }),
-      makeItem({ campusZoneId: 'central-library' }),
+      makeItem({ location: BLR_MG_ROAD }),
+      makeItem({ location: BLR_INDIRANAGAR }),
     );
-    expect(res.zoneHops).toBe(1);
-    expect(res.locationScore).toBe(0.78);
+    expect(res.distanceKm).toBeGreaterThan(2);
+    expect(res.distanceKm).toBeLessThan(6);
+    expect(res.locationScore).toBe(0.85);
     expect(res.decision).toBe('PLAUSIBLE');
+    expect(res.hardContradiction).toBe(false);
   });
 
-  it('penalizes distant zones (3+ hops) with LOW_PROXIMITY', () => {
+  it('weights cross-city transit distances smoothly without hard contradiction', () => {
     const res = evaluateContext(
-      makeItem({ campusZoneId: 'main-gate' }),
-      makeItem({ campusZoneId: 'sports-complex' }),
+      makeItem({ location: BLR_MG_ROAD }),
+      makeItem({ location: MUMBAI_AIRPORT }),
     );
-    expect(res.zoneHops).toBeGreaterThanOrEqual(3);
-    expect(res.decision).toBe('LOW_PROXIMITY');
-    expect(res.locationScore).toBeLessThan(0.3);
+    expect(res.distanceKm).toBeGreaterThan(800);
+    expect(res.decision).toBe('DISTANT_TRANSIT');
+    expect(res.locationScore).toBe(0.15);
+    expect(res.hardContradiction).toBe(false);
   });
 
   it('flags TEMPORAL_ANOMALY when found >24h before lost', () => {
@@ -204,7 +237,6 @@ describe('3. Matching Agent Unit Tests', () => {
     expect(strong.overallScore).toBeGreaterThanOrEqual(0.72);
     expect(strong.evidenceCompleteness).toBeGreaterThanOrEqual(0.7);
 
-    // Now test missing images + missing locationDetail (brand still matches -> MODERATE_EVIDENCE)
     const noPhotoLost = makeItem({ type: 'LOST', hasImage: false, locationDetail: '', embedding: null });
     const noPhotoFound = makeItem({ type: 'FOUND', hasImage: false, locationDetail: '', embedding: null });
     const noPhotoMatch = scoreCandidateMatch(noPhotoLost, noPhotoFound, evaluateContext(noPhotoLost, noPhotoFound));
@@ -217,7 +249,6 @@ describe('3. Matching Agent Unit Tests', () => {
     expect(noPhotoMatch.evidenceCompleteness).toBeLessThan(strong.evidenceCompleteness);
     expect(noPhotoMatch.confidenceTier).toBe('MODERATE_EVIDENCE');
 
-    // Also missing brand + missing photos + missing locationDetail -> INSUFFICIENT_EVIDENCE
     const sparseLost = makeItem({
       type: 'LOST',
       hasImage: false,
@@ -237,22 +268,22 @@ describe('3. Matching Agent Unit Tests', () => {
     expect(sparseMatch.confidenceTier).toBe('INSUFFICIENT_EVIDENCE');
   });
 
-  it('ranks true Science Block match above visually similar Sports Complex decoy', () => {
+  it('ranks close JanSport match above distant Nike decoy', () => {
     const now = Date.now();
     const lost = makeItem({
       type: 'LOST',
-      campusZoneId: 'science-block',
+      location: BLR_MG_ROAD,
       occurredAt: new Date(now - 3 * 3600_000).toISOString(),
     });
     const target = makeItem({
       type: 'FOUND',
-      campusZoneId: 'science-block',
+      location: BLR_MG_ROAD,
       occurredAt: new Date(now - 2 * 3600_000).toISOString(),
     });
     const decoy = makeItem({
       type: 'FOUND',
       title: 'Matte Black Backpack (Nike)',
-      campusZoneId: 'sports-complex',
+      location: BLR_INDIRANAGAR,
       occurredAt: new Date(now - 52 * 3600_000).toISOString(),
       visualFingerprint: {
         category: 'Backpacks & Bags',
@@ -285,8 +316,8 @@ describe('4. Verification Agent Unit Tests', () => {
   it('aligns fallback questions & grades real owner answers as AUTO_VERIFIED', async () => {
     const foundItem = makeItem({
       type: 'FOUND',
-      campusZoneId: 'science-block',
-      locationDetail: '2nd Floor CS Lab Corridor, Table 4',
+      location: BLR_MG_ROAD,
+      locationDetail: 'Platform Concourse Charging Bench, Gate B',
     });
     const lostItem = makeItem({ type: 'LOST' });
     const vault = {
@@ -330,7 +361,7 @@ describe('4. Verification Agent Unit Tests', () => {
           id: 'q-3',
           prompt: pkg.questions[2].prompt,
           expectedDetail: pkg.expectedRubricHints[2].expectedDetail,
-          claimantAnswer: '2nd Floor CS Lab Corridor Table 4',
+          claimantAnswer: 'Platform Concourse Charging Bench Gate B',
         },
       ],
     });
@@ -360,7 +391,6 @@ describe('4. Verification Agent Unit Tests', () => {
   });
 
   it('requires all conservative gate thresholds for AUTO_VERIFIED', () => {
-    // High average (0.83) but one failed question (0.49 < 0.50) must NOT auto-verify
     const gated = applyVerificationGate(
       [
         { questionId: 'q-1', score: 1.0, feedback: 'pass' },
@@ -374,10 +404,10 @@ describe('4. Verification Agent Unit Tests', () => {
 });
 
 describe('5. Recovery Coordinator Unit Tests', () => {
-  it('generates 6-char handover PINs, selects zone desk, and writes honest notifications', async () => {
+  it('generates 6-char handover PINs, selects neutral city meetup location, and writes honest notifications', async () => {
     const store = new LocalDataStore(':memory:');
     const lost = makeItem({ id: 'l-1', type: 'LOST' });
-    const found = makeItem({ id: 'f-1', type: 'FOUND', campusZoneId: 'science-block' });
+    const found = makeItem({ id: 'f-1', type: 'FOUND', location: BLR_MG_ROAD });
     await store.saveItem(lost);
     await store.saveItem(found);
     await store.saveMatch({
@@ -399,16 +429,17 @@ describe('5. Recovery Coordinator Unit Tests', () => {
           temporalPlausibility: 0.15,
         },
       },
-      supportingEvidence: ['Same zone'],
+      supportingEvidence: ['Same metro area'],
       conflictingEvidence: [],
       missingSignals: [],
+      distanceKm: 0.1,
       status: 'CLAIM_ACTIVE',
       createdAt: new Date().toISOString(),
     });
 
     const pin = generateHandoverPin();
     expect(pin).toMatch(/^[A-Z0-9]{6}$/);
-    expect(selectNeutralHandoverDesk('science-block')).toContain('Science Block');
+    expect(selectNeutralHandoverLocation(BLR_MG_ROAD)).toContain('Bengaluru');
 
     const claim: StoredClaimRecord = {
       id: 'c-1',
@@ -424,14 +455,14 @@ describe('5. Recovery Coordinator Unit Tests', () => {
       verdictScore: 0.95,
       verdictRationale: 'Verified',
       handoverPin: null,
-      handoverDesk: null,
+      handoverLocation: null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
     const updated = await issueHandoverAndNotify(store, claim, found, lost);
     expect(updated.handoverPin).toMatch(/^[A-Z0-9]{6}$/);
-    expect(updated.handoverDesk).toContain('Science Block');
+    expect(updated.handoverLocation).toContain('Bengaluru');
 
     const notifs = await emitMatchNotifications(store, lost, found, 'm-1', 0.85);
     expect(notifs.some((n) => n.channel === 'SIMULATED_EMAIL' && n.body.includes('[Simulated Email/SMS Dispatch]'))).toBe(true);

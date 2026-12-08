@@ -1,63 +1,63 @@
-import { CAMPUS_ZONE_MAP } from '../../shared/domain.js';
+import { calculateHaversineKm, formatShortLocation } from '../../shared/domain.js';
 import { StoredItemRecord } from '../repositories/dataStore.js';
 
 export interface ContextEvaluation {
   locationScore: number;
   temporalScore: number;
-  zoneHops: number;
+  distanceKm: number;
   hoursDelta: number;
-  decision: 'PLAUSIBLE' | 'TEMPORAL_ANOMALY' | 'LOW_PROXIMITY' | 'CATEGORY_MISMATCH';
+  decision: 'PLAUSIBLE' | 'TEMPORAL_ANOMALY' | 'DISTANT_TRANSIT' | 'CATEGORY_MISMATCH';
   supportingNotes: string[];
   conflictingNotes: string[];
   hardContradiction: boolean;
 }
 
-function bfsZoneDistance(startId: string, targetId: string): number {
-  if (startId === targetId) return 0;
-  const visited = new Set<string>([startId]);
-  const queue: Array<{ id: string; dist: number }> = [{ id: startId, dist: 0 }];
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const zone = CAMPUS_ZONE_MAP[current.id];
-    if (!zone) continue;
-    for (const neighbor of zone.adjacent) {
-      if (neighbor === targetId) return current.dist + 1;
-      if (!visited.has(neighbor)) {
-        visited.add(neighbor);
-        queue.push({ id: neighbor, dist: current.dist + 1 });
-      }
-    }
-  }
-  return 5;
-}
-
+/**
+ * Evaluates global geospatial proximity, timeline order, and category consistency.
+ * Geographic distance acts as a weighted evidence signal rather than a hard failure
+ * so lost-in-transit items (airports, rail lines, highway corridors) still surface.
+ */
 export function evaluateContext(
-  lostItem: Pick<StoredItemRecord, 'category' | 'campusZoneId' | 'occurredAt' | 'locationDetail'>,
-  foundItem: Pick<StoredItemRecord, 'category' | 'campusZoneId' | 'occurredAt' | 'locationDetail'>,
+  lostItem: Pick<StoredItemRecord, 'category' | 'location' | 'occurredAt' | 'locationDetail'>,
+  foundItem: Pick<StoredItemRecord, 'category' | 'location' | 'occurredAt' | 'locationDetail'>,
 ): ContextEvaluation {
   const supportingNotes: string[] = [];
   const conflictingNotes: string[] = [];
 
-  const lostZone = CAMPUS_ZONE_MAP[lostItem.campusZoneId];
-  const foundZone = CAMPUS_ZONE_MAP[foundItem.campusZoneId];
+  const distanceKm = calculateHaversineKm(lostItem.location, foundItem.location);
+  const lostPlace = formatShortLocation(lostItem.location);
+  const foundPlace = formatShortLocation(foundItem.location);
 
-  const zoneHops = bfsZoneDistance(lostItem.campusZoneId, foundItem.campusZoneId);
-  let locationScore = 0.25;
-  if (zoneHops === 0) {
+  let locationScore = 0.2;
+  if (distanceKm <= 1) {
     locationScore = 1.0;
-    supportingNotes.push(`Both reports cite ${lostZone?.shortName ?? lostItem.campusZoneId}.`);
-  } else if (zoneHops === 1) {
-    locationScore = 0.78;
     supportingNotes.push(
-      `Adjacent campus zones: ${lostZone?.shortName ?? lostItem.campusZoneId} and ${foundZone?.shortName ?? foundItem.campusZoneId} (1 hop apart).`,
+      `Same local area: ~${distanceKm.toFixed(1)} km apart (${foundPlace}).`,
     );
-  } else if (zoneHops === 2) {
-    locationScore = 0.52;
-  } else {
-    locationScore = 0.22;
+  } else if (distanceKm <= 5) {
+    locationScore = 0.85;
+    supportingNotes.push(
+      `Close metro proximity: ${distanceKm.toFixed(1)} km between ${lostPlace} and ${foundPlace}.`,
+    );
+  } else if (distanceKm <= 25) {
+    locationScore = 0.65;
+    supportingNotes.push(
+      `Same metro region (~${Math.round(distanceKm)} km apart across ${lostPlace} / ${foundPlace}).`,
+    );
+  } else if (distanceKm <= 100) {
+    locationScore = 0.42;
     conflictingNotes.push(
-      `Distant campus zones: lost near ${lostZone?.shortName ?? lostItem.campusZoneId}, found at ${foundZone?.shortName ?? foundItem.campusZoneId} (${zoneHops} zones apart).`,
+      `Regional distance (~${Math.round(distanceKm)} km apart): check commuter or transit route between ${lostPlace} and ${foundPlace}.`,
+    );
+  } else if (distanceKm <= 500) {
+    locationScore = 0.25;
+    conflictingNotes.push(
+      `Inter-city distance (~${Math.round(distanceKm)} km apart): ${lostPlace} to ${foundPlace} (possible train/bus transit carry).`,
+    );
+  } else {
+    locationScore = 0.15;
+    conflictingNotes.push(
+      `Cross-region distance (~${Math.round(distanceKm)} km apart): ${lostPlace} vs ${foundPlace} (possible flight/long-haul transit).`,
     );
   }
 
@@ -110,14 +110,14 @@ export function evaluateContext(
     decision = 'CATEGORY_MISMATCH';
   } else if (!invalidDates && hoursDelta < -2) {
     decision = 'TEMPORAL_ANOMALY';
-  } else if (zoneHops >= 3) {
-    decision = 'LOW_PROXIMITY';
+  } else if (distanceKm > 50) {
+    decision = 'DISTANT_TRANSIT';
   }
 
   return {
     locationScore,
     temporalScore,
-    zoneHops,
+    distanceKm,
     hoursDelta,
     decision,
     supportingNotes,

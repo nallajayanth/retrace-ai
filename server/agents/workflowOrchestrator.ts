@@ -99,17 +99,26 @@ export class WorkflowOrchestrator {
     const itemId = `item-${crypto.randomUUID().slice(0, 8)}`;
     const runs: AgentRunDTO[] = [];
 
-    // Store image server-side if provided
+    // Store image server-side if provided (strips EXIF/GPS metadata for public copy)
     let mediaId: string | null = null;
+    let mediaUrl: string | null = null;
     let imageBase64: string | undefined;
     const isRasterImage =
       Boolean(params.imageMimeType) &&
       ['image/jpeg', 'image/png', 'image/webp'].includes(params.imageMimeType!);
     if (params.imageBuffer && params.imageMimeType) {
       mediaId = `media-${crypto.randomUUID().slice(0, 8)}`;
-      await this.mediaStorage.save(mediaId, params.imageBuffer, params.imageMimeType);
+      const savedMedia = await this.mediaStorage.save({
+        id: mediaId,
+        buffer: params.imageBuffer,
+        mimeType: params.imageMimeType,
+        itemId,
+        itemType: params.input.type,
+        allowSvg: Boolean(params.isDemoSeed),
+      });
+      mediaUrl = savedMedia.publicUrl;
       if (isRasterImage) {
-        imageBase64 = params.imageBuffer.toString('base64');
+        imageBase64 = savedMedia.sanitizedBuffer.toString('base64');
       }
     }
 
@@ -151,12 +160,13 @@ export class WorkflowOrchestrator {
       title: params.input.title,
       category: params.input.category,
       description: params.input.description,
-      campusZoneId: params.input.campusZoneId,
+      location: params.input.location,
       locationDetail: params.input.locationDetail || '',
       occurredAt: params.input.occurredAt,
       createdAt: now,
-      reporterAlias: params.input.reporterAlias || 'Campus Member',
+      reporterAlias: params.input.reporterAlias || 'Community Member',
       mediaId,
+      mediaUrl,
       hasImage: Boolean(mediaId),
       isDemoSeed: Boolean(params.isDemoSeed),
       isDemoSession: Boolean(params.input.isDemoSession),
@@ -199,7 +209,7 @@ export class WorkflowOrchestrator {
         agentName: 'ContextAgent',
         decision: candidates.length > 0 ? 'CONTEXT_EVALUATED' : 'NO_OPPOSITE_REPORTS',
         mode: 'DETERMINISTIC',
-        modelUsed: 'campus-zone-graph-v1',
+        modelUsed: 'geodesic-haversine-v2',
         latencyMs: Date.now() - cStart,
         summary: `Evaluated spatio-temporal plausibility against ${candidates.length} ${oppositeType.toLowerCase()} report(s).`,
         details: {
@@ -360,7 +370,7 @@ export class WorkflowOrchestrator {
         verdictScore: null,
         verdictRationale: null,
         handoverPin: null,
-        handoverDesk: null,
+        handoverLocation: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -433,9 +443,22 @@ export class WorkflowOrchestrator {
         },
       });
 
+      const nextAttemptNumber = claim.attemptCount + 1;
+      await this.store.saveVerificationAttempt({
+        claimId: claim.id,
+        attemptNumber: nextAttemptNumber,
+        responses,
+        perQuestionScores: outcome.perQuestionScores,
+        verdict: outcome.verdict,
+        verdictScore: outcome.verdictScore,
+        rationale: outcome.verdictRationale,
+        injectionDetected: outcome.injectionDetected,
+        createdAt: new Date().toISOString(),
+      });
+
       const updatedClaim: StoredClaimRecord = {
         ...claim,
-        attemptCount: claim.attemptCount + 1,
+        attemptCount: nextAttemptNumber,
         responses,
         perQuestionScores: outcome.perQuestionScores,
         verdict: outcome.verdict,
@@ -455,7 +478,7 @@ export class WorkflowOrchestrator {
           mode: 'DETERMINISTIC',
           modelUsed: 'recovery-state-machine-v1',
           latencyMs: 2,
-          summary: `Issued handover PIN and assigned meetup desk: ${withPin.handoverDesk}.`,
+          summary: `Issued handover PIN and suggested meetup location: ${withPin.handoverLocation}.`,
         });
         return withPin;
       }
@@ -496,7 +519,7 @@ export class WorkflowOrchestrator {
           mode: 'DETERMINISTIC',
           modelUsed: 'recovery-state-machine-v1',
           latencyMs: 2,
-          summary: `Finder approved review; handover PIN issued for ${updated.handoverDesk}.`,
+          summary: `Finder approved review; handover PIN issued for ${updated.handoverLocation}.`,
         });
         return updated;
       }

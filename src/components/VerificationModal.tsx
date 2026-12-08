@@ -137,7 +137,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                     {claim.handoverPin}
                   </div>
                   <p className="mt-2 text-xs text-slate-200">
-                    Meetup Point: <strong className="text-white">{claim.handoverDesk}</strong>
+                    Meetup Guidance: <strong className="text-white">{claim.handoverLocation}</strong>
                   </p>
                   <ol className="mt-2 list-inside list-decimal space-y-1 text-xs text-slate-300">
                     <li>Keep this PIN private — only the authorized owner can view it here.</li>

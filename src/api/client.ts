@@ -1,6 +1,9 @@
 import {
   AgentRunDTO,
   ClaimPublicDTO,
+  GeocodeSuggestion,
+  ItemCategory,
+  ItemType,
   MatchDTO,
   NotificationDTO,
   PublicItemDTO,
@@ -16,6 +19,8 @@ export interface HealthResponse {
   storageBackend: string;
   mediaBackend: string;
   databaseConnected: boolean;
+  storageConnected?: boolean;
+  mapProvider?: string;
   demoSandboxMode?: boolean;
   gemini: {
     configured: boolean;
@@ -73,6 +78,40 @@ export async function fetchHealth(): Promise<HealthResponse> {
 export async function fetchItems(): Promise<PublicItemDTO[]> {
   const data = await parseJson<{ items: PublicItemDTO[] }>(await fetch('/api/items'));
   return data.items;
+}
+
+export async function fetchNearbyItems(params: {
+  lat: number;
+  lng: number;
+  radiusKm: number;
+  type?: ItemType;
+  category?: ItemCategory;
+}): Promise<PublicItemDTO[]> {
+  const sp = new URLSearchParams({
+    lat: String(params.lat),
+    lng: String(params.lng),
+    radiusKm: String(params.radiusKm),
+  });
+  if (params.type) sp.set('type', params.type);
+  if (params.category) sp.set('category', params.category);
+  const data = await parseJson<{ items: PublicItemDTO[] }>(await fetch(`/api/items/nearby?${sp.toString()}`));
+  return data.items;
+}
+
+export async function geocodeSearch(query: string): Promise<GeocodeSuggestion[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+  const data = await parseJson<{ suggestions: GeocodeSuggestion[] }>(
+    await fetch(`/api/geocode?q=${encodeURIComponent(trimmed)}&limit=6`),
+  );
+  return data.suggestions;
+}
+
+export async function reverseGeocode(lat: number, lng: number): Promise<GeocodeSuggestion | null> {
+  const data = await parseJson<{ suggestion: GeocodeSuggestion | null }>(
+    await fetch(`/api/geocode/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`),
+  );
+  return data.suggestion;
 }
 
 export async function fetchMatches(role: 'OWNER' | 'FINDER'): Promise<EnrichedMatchDTO[]> {
