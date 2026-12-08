@@ -282,11 +282,12 @@ export class LiveGeminiAdapter implements GeminiAdapter {
       `You are the Vision Agent in RETRACE AI (a global Lost & Found platform).`,
       `Analyze this ${params.type} item report and extract:`,
       `1) "fingerprint": public structured visual attributes useful for matching.`,
-      `2) "concealedTraits": 2-4 specific private/subtle ownership details (from the image or private notes) that should NEVER be shown publicly, only used to verify a claimant.`,
+      `2) "concealedTraits": concrete, factual hidden/subtle details ONLY from "Private Finder/Owner Notes" or clearly visible subtle details in the attached photo.`,
+      `CRITICAL RULE: If Private Notes are empty and no photo is attached, return [] for "concealedTraits". NEVER invent details or output generic meta-phrases like "exact contents inside pocket" or "unique wear marks".`,
       `Report Title: ${params.title}`,
       `Category: ${params.category}`,
       `Public Description: ${params.description}`,
-      params.privateNotes ? `Private Finder/Owner Notes (keep concealed): ${params.privateNotes}` : '',
+      params.privateNotes ? `Private Finder/Owner Notes (keep concealed): ${params.privateNotes}` : 'Private Finder/Owner Notes: (none provided)',
       `Return ONLY valid JSON matching the requested schema.`,
     ]
       .filter(Boolean)
@@ -403,23 +404,47 @@ export class LiveGeminiAdapter implements GeminiAdapter {
     const models = await this.getVerifiedModels();
     if (!models.textModel) return null;
 
+    const hasFinderNotes = Boolean(params.vault?.finderPrivateNotes?.trim());
+    const concreteTraits = (params.vault?.concealedTraits || []).filter(
+      (t) =>
+        Boolean(t.trim()) &&
+        !/^(exact|presence of|unique|specific)\b/i.test(t.trim()),
+    );
     const privateHints = [
-      params.vault?.finderPrivateNotes || '',
-      ...(params.vault?.concealedTraits || []),
+      params.vault?.finderPrivateNotes?.trim() || '',
+      ...concreteTraits,
     ]
       .filter(Boolean)
       .join('; ');
+
+    const knownTraitsSummary = [
+      params.foundItem.visualFingerprint.brandOrText
+        ? `Brand/Text: ${params.foundItem.visualFingerprint.brandOrText}`
+        : '',
+      params.foundItem.visualFingerprint.primaryColors.length > 0
+        ? `Primary Colors: ${params.foundItem.visualFingerprint.primaryColors.join(', ')}`
+        : '',
+      params.foundItem.visualFingerprint.materialOrTexture
+        ? `Material: ${params.foundItem.visualFingerprint.materialOrTexture}`
+        : '',
+      `Occurred Around: ${params.foundItem.occurredAt}`,
+    ]
+      .filter(Boolean)
+      .join(' | ');
 
     const prompt = [
       `You are the Verification Agent in RETRACE AI.`,
       `Generate exactly 3 ownership verification questions for a claimant trying to recover a found item.`,
       `CRITICAL PRIVACY RULE: Never reveal the answer or private details inside the question text.`,
-      `CRITICAL GROUNDING RULE: ONLY ask questions whose exact answers are directly known from the Private Ground-Truth Vault, Found Item Location/Detail, or observable Brand/Color/Material below. Never invent unstated hidden marks.`,
-      `Make each question crisp and easy for the true owner to answer in a short phrase.`,
+      `CRITICAL GROUNDING RULE: ONLY ask questions whose exact "expectedDetail" comes directly from the Private Ground-Truth Vault or Recorded Item/Location Facts below. NEVER invent unstated keychains, scuffs, compartments, or stickers.`,
+      !hasFinderNotes && concreteTraits.length === 0
+        ? `NO PRIVATE VAULT NOTES WERE PROVIDED BY THE FINDER: Do NOT ask about unknown inside pocket contents or hidden marks. Instead ask 3 clear questions strictly grounded in Recorded Item Facts (brand/color/material), Found Location/Venue detail, and Time/Date window.`
+        : `Make each question ask for ONE specific fact cleanly so the true owner can answer in a short phrase.`,
       `Found Item Public Title: ${params.foundItem.title}`,
       `Found Item Public Description: ${params.foundItem.description}`,
+      `Recorded Item Facts: ${knownTraitsSummary}`,
       `Found Location Area: ${formatShortLocation(params.foundItem.location)} (${params.foundItem.locationDetail || 'general area'})`,
-      `Private Ground-Truth Vault (DO NOT LEAK IN QUESTIONS): ${privateHints || 'Use exact brand, primary colors, material, or specific location details listed above'}`,
+      `Private Ground-Truth Vault (DO NOT LEAK IN QUESTIONS): ${privateHints || 'NONE PROVIDED — use Recorded Item Facts + Location Area/Detail + Time ONLY'}`,
       `Lost Item Claim Context: ${params.lostItem.title} — ${params.lostItem.description}`,
       `Return ONLY valid JSON with 3 questions, each having prompt, traitType, and expectedDetail.`,
     ].join('\n');

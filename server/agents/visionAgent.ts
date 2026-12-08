@@ -118,8 +118,14 @@ export async function runVisionAgent(
   });
 
   if (aiAnalysis) {
+    const hasPrivateOrImage = Boolean(params.privateNotes?.trim()) || Boolean(params.imageBase64);
+    const cleanedAiTraits = hasPrivateOrImage
+      ? aiAnalysis.concealedTraits.filter(
+          (t) => Boolean(t.trim()) && !/^(exact|presence of|unique|specific)\b/i.test(t.trim()),
+        )
+      : [];
     const concealed = [
-      ...aiAnalysis.concealedTraits,
+      ...cleanedAiTraits,
       ...(params.privateNotes?.trim() ? [params.privateNotes.trim()] : []),
     ];
     return {

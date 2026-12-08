@@ -54,17 +54,24 @@ function buildFallbackQuestions(
     .map((s) => s.trim())
     .filter((s) => s.length >= 4);
 
+  const concreteVaultTraits = (vault?.concealedTraits || []).filter(
+    (s) => Boolean(s.trim()) && !/^(exact|presence of|unique|specific)\b/i.test(s.trim()),
+  );
   const traits = Array.from(
-    new Set([...(vault?.concealedTraits || []), ...splitVaultNotes]),
+    new Set([...concreteVaultTraits, ...splitVaultNotes]),
   ).filter(Boolean);
 
+  const hasFirstTrait = Boolean(traits[0]);
+  const q1Prompt = hasFirstTrait
+    ? 'Describe a specific personal item, accessory, or hidden detail inside or attached to this item.'
+    : 'What specific brand, model, or primary visual color identifies this item?';
   const q1Expected =
     traits[0] || foundItem.visualFingerprint.brandOrText || foundItem.title;
 
   const hasSecondConcealedTrait = Boolean(traits[1]);
   const q2Prompt = hasSecondConcealedTrait
     ? 'Mention any additional hidden mark, initials, engraving, sticker, or secondary item detail.'
-    : 'What brand, color, or material best identifies this item?';
+    : 'Describe the material, surface texture, or visible outer details of this item.';
   const q2Expected = hasSecondConcealedTrait
     ? traits[1]
     : [
@@ -80,8 +87,8 @@ function buildFallbackQuestions(
   const questions: VerificationQuestionPublic[] = [
     {
       id: 'q-1',
-      prompt: 'Describe a specific personal item, accessory, or hidden detail inside or attached to this item.',
-      traitType: 'CONCEALED_DETAIL',
+      prompt: q1Prompt,
+      traitType: hasFirstTrait ? 'CONCEALED_DETAIL' : 'VISUAL_SUBTLE',
     },
     {
       id: 'q-2',
