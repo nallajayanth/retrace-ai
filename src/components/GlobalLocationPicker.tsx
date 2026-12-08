@@ -10,23 +10,23 @@ import {
 } from '../../shared/domain';
 import { EnrichedMatchDTO, geocodeSearch, reverseGeocode } from '../api/client';
 
-type MapStyleId = 'voyager' | 'osm' | 'dark';
+type MapStyleId = 'osm' | 'esri' | 'satellite';
 
 const MAP_LAYERS: Record<MapStyleId, { label: string; url: string; attribution: string }> = {
-  voyager: {
-    label: 'Realistic Street',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-  },
   osm: {
-    label: 'OSM Detail',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    label: 'OSM Street',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
   },
-  dark: {
-    label: 'Forensic Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
+  esri: {
+    label: 'Esri Street',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri',
+  },
+  satellite: {
+    label: 'Satellite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics',
   },
 };
 
@@ -86,8 +86,8 @@ function createPinIcon(color: string, label?: string) {
     : '';
   return L.divIcon({
     className: 'retrace-pin',
-    html: `<div style="display:flex;align-items:center;transform:translate(-10px,-10px);">
-      <span style="width:18px;height:18px;border-radius:9999px;background:${color};border:3px solid #ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.45);display:inline-block;"></span>
+    html: `<div style="display:inline-flex;align-items:center;white-space:nowrap;transform:translate(-9px,-9px);">
+      <span style="flex-shrink:0;width:18px;height:18px;border-radius:9999px;background:${color};border:3px solid #ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.45);display:inline-block;"></span>
       ${textHtml}
     </div>`,
     iconSize: [20, 20],
@@ -171,7 +171,7 @@ export const GlobalLocationPicker: React.FC<GlobalLocationPickerProps> = ({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const [mapStyle, setMapStyle] = useState<MapStyleId>('voyager');
+  const [mapStyle, setMapStyle] = useState<MapStyleId>('osm');
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
@@ -513,7 +513,7 @@ export const GlobalDiscoveryMap: React.FC<GlobalDiscoveryMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const groupRef = useRef<L.LayerGroup | null>(null);
-  const [mapStyle, setMapStyle] = useState<MapStyleId>('voyager');
+  const [mapStyle, setMapStyle] = useState<MapStyleId>('osm');
   const onSelectRef = useRef(onSelectItem);
   onSelectRef.current = onSelectItem;
   const onSelectMatchRef = useRef(onSelectMatch);
