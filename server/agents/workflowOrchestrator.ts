@@ -216,9 +216,17 @@ export class WorkflowOrchestrator {
       foundItem: StoredItemRecord;
     }> = [];
 
+    const existingMatches = await this.store.listMatches();
+    const existingPairKeys = new Set(
+      existingMatches.map((m) => `${m.lostItemId}::${m.foundItemId}`),
+    );
+
     for (const pair of contextEvaluations) {
+      const pairKey = `${pair.lostItem.id}::${pair.foundItem.id}`;
+      if (existingPairKeys.has(pairKey)) continue;
       const match = scoreCandidateMatch(pair.lostItem, pair.foundItem, pair.evaluation);
       if (match.overallScore >= 0.32) {
+        existingPairKeys.add(pairKey);
         await this.store.saveMatch(match);
         scoredPairs.push({ match, lostItem: pair.lostItem, foundItem: pair.foundItem });
         createdMatches.push({

@@ -29,7 +29,7 @@ export async function seedCampusDemoScenario(
 
   const now = Date.now();
   const twoHoursAgo = new Date(now - 2 * 60 * 60 * 1000).toISOString();
-  const twoDaysAgo = new Date(now - 52 * 60 * 60 * 1000).toISOString();
+  const ninetyMinsAgo = new Date(now - 90 * 60 * 1000).toISOString();
 
   // 1. True Match Found Item (Science Block, matte black JanSport backpack)
   await orchestrator.submitItemReport({
@@ -67,7 +67,7 @@ export async function seedCampusDemoScenario(
         'Black sporty backpack found near the locker benches outside the indoor basketball court.',
       campusZoneId: 'sports-complex',
       locationDetail: 'Men/Co-ed Locker Bench Row B',
-      occurredAt: twoDaysAgo,
+      occurredAt: ninetyMinsAgo,
       reporterAlias: 'Coach Menon',
       privateNotes:
         'Blue microfiber gym towel and a silver 4-digit combination padlock inside main compartment.',

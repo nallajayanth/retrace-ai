@@ -12,6 +12,10 @@ const KNOWN_BRANDS = [
   'puma', 'wildcraft', 'american tourister', 'asus', 'anker',
 ];
 
+const KNOWN_MATERIALS = [
+  'canvas', 'leather', 'metal', 'aluminum', 'nylon', 'plastic', 'silicone', 'denim', 'cotton', 'rubber',
+];
+
 export const DESCRIPTIVE_STOP_WORDS = new Set([
   'the', 'and', 'with', 'near', 'from', 'lost', 'found', 'this', 'that', 'have',
   'has', 'had', 'was', 'were', 'are', 'for', 'but', 'not', 'you', 'your', 'its',
@@ -19,6 +23,11 @@ export const DESCRIPTIVE_STOP_WORDS = new Set([
   'while', 'beside', 'outside', 'slightly', 'misplaced', 'studying', 'floor',
   'table', 'tables', '2nd', '1st', '3rd', 'small', 'large',
 ]);
+
+function matchesWholeTerm(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
+}
 
 function fallbackExtractFingerprint(params: {
   title: string;
@@ -30,8 +39,9 @@ function fallbackExtractFingerprint(params: {
   concealedTraits: string[];
 } {
   const combined = `${params.title} ${params.description}`.toLowerCase();
-  const colors = KNOWN_COLORS.filter((c) => combined.includes(c));
-  const brandMatch = KNOWN_BRANDS.find((b) => combined.includes(b)) ?? null;
+  const colors = KNOWN_COLORS.filter((c) => matchesWholeTerm(combined, c));
+  const brandMatch = KNOWN_BRANDS.find((b) => matchesWholeTerm(combined, b)) ?? null;
+  const materialMatch = KNOWN_MATERIALS.find((m) => matchesWholeTerm(combined, m)) ?? null;
   const tokens = combined
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
@@ -48,13 +58,7 @@ function fallbackExtractFingerprint(params: {
       primaryColors: colors.length > 0 ? colors.slice(0, 2) : [],
       secondaryColors: colors.slice(2, 4),
       brandOrText: brandMatch,
-      materialOrTexture: combined.includes('canvas')
-        ? 'canvas'
-        : combined.includes('leather')
-          ? 'leather'
-          : combined.includes('metal')
-            ? 'metal'
-            : null,
+      materialOrTexture: materialMatch,
       distinctiveFeatures: Array.from(new Set(tokens)).slice(0, 6),
       conditionNotes: null,
       keywords: Array.from(new Set(tokens)).slice(0, 10),
@@ -64,11 +68,13 @@ function fallbackExtractFingerprint(params: {
 }
 
 function deterministicFallbackVector(text: string): number[] {
-  // Deterministic 64-dim hashed bag-of-n-grams embedding for zero-credential tests/fallback
+  // Deterministic 64-dim hashed bag-of-words embedding for zero-credential fallback
   const dims = 64;
   const vec = new Array<number>(dims).fill(0);
-  const clean = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
-  const words = clean.split(/\s+/).filter(Boolean);
+  const clean = text.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ');
+  const words = clean
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !DESCRIPTIVE_STOP_WORDS.has(w));
   for (const w of words) {
     let hash = 2166136261;
     for (let i = 0; i < w.length; i += 1) {

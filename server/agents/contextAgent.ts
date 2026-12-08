@@ -64,21 +64,26 @@ export function evaluateContext(
   // Signed delta: positive means found AFTER lost (expected)
   const lostMs = Date.parse(lostItem.occurredAt);
   const foundMs = Date.parse(foundItem.occurredAt);
-  const hoursDelta = (foundMs - lostMs) / (1000 * 60 * 60);
+  const invalidDates = Number.isNaN(lostMs) || Number.isNaN(foundMs);
+  const hoursDelta = invalidDates ? 0 : (foundMs - lostMs) / (1000 * 60 * 60);
 
   let temporalScore = 0.5;
   let hardContradiction = false;
 
-  if (hoursDelta < -24) {
+  if (invalidDates) {
+    temporalScore = 0.25;
+    conflictingNotes.push('Unable to parse one or more report timestamps.');
+  } else if (hoursDelta < -24) {
     temporalScore = 0.05;
     hardContradiction = true;
     conflictingNotes.push(
       `Temporal anomaly: item was found ~${Math.abs(Math.round(hoursDelta))}h before the reported loss time.`,
     );
   } else if (hoursDelta < -2) {
-    temporalScore = 0.35;
+    temporalScore = 0.15;
+    hardContradiction = true;
     conflictingNotes.push(
-      `Minor timestamp discrepancy: found ${Math.abs(hoursDelta).toFixed(1)}h earlier than estimated loss.`,
+      `Temporal anomaly: found ${Math.abs(hoursDelta).toFixed(1)}h BEFORE estimated loss.`,
     );
   } else if (hoursDelta <= 6) {
     temporalScore = 1.0;
@@ -103,7 +108,7 @@ export function evaluateContext(
   let decision: ContextEvaluation['decision'] = 'PLAUSIBLE';
   if (lostItem.category !== foundItem.category) {
     decision = 'CATEGORY_MISMATCH';
-  } else if (hoursDelta < -24) {
+  } else if (!invalidDates && hoursDelta < -2) {
     decision = 'TEMPORAL_ANOMALY';
   } else if (zoneHops >= 3) {
     decision = 'LOW_PROXIMITY';
