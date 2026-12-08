@@ -73,7 +73,7 @@ export function App() {
   const handleResetDemo = async () => {
     await resetDemoScenario();
     setBanner(
-      'Demo sandbox reset: 2 Found backpacks seeded (Science Block match + Sports Complex decoy). Submit the prefilled Lost Backpack report to run live matching!',
+      'Demo sandbox reset cleanly: 2 seeded Found backpacks restored, test matches/claims/logs cleared. Click "Prefill Guided Demo" to run the flow.',
     );
     await loadAll();
     setActiveTab('report');
@@ -128,10 +128,15 @@ export function App() {
             <button
               type="button"
               onClick={handleResetDemo}
+              title={
+                health?.demoSandboxMode
+                  ? 'Clears sandbox test data and restores the 2 seeded demo backpacks'
+                  : 'Restores only demo-seeded and guided-demo records without touching user data'
+              }
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Reset Backpack Demo
+              {health?.demoSandboxMode === false ? 'Reset Demo Items' : 'Reset Demo Sandbox'}
             </button>
           </div>
         </div>

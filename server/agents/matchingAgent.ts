@@ -5,6 +5,7 @@ import {
 } from '../../shared/domain.js';
 import { StoredItemRecord, StoredMatchRecord } from '../repositories/dataStore.js';
 import { ContextEvaluation } from './contextAgent.js';
+import { DESCRIPTIVE_STOP_WORDS } from './visionAgent.js';
 
 export function cosineSimilarity(a: number[] | null, b: number[] | null): number | null {
   if (!a || !b || a.length === 0 || a.length !== b.length) return null;
@@ -22,8 +23,14 @@ export function cosineSimilarity(a: number[] | null, b: number[] | null): number
 }
 
 function jaccardOverlap(a: string[], b: string[]): { score: number; shared: string[] } {
-  const setA = new Set(a.map((s) => s.trim().toLowerCase()).filter(Boolean));
-  const setB = new Set(b.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const normalize = (arr: string[]) =>
+    new Set(
+      arr
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.length >= 3 && !DESCRIPTIVE_STOP_WORDS.has(s)),
+    );
+  const setA = normalize(a);
+  const setB = normalize(b);
   if (setA.size === 0 || setB.size === 0) return { score: 0, shared: [] };
   const shared: string[] = [];
   for (const token of setA) {
@@ -34,15 +41,47 @@ function jaccardOverlap(a: string[], b: string[]): { score: number; shared: stri
 }
 
 function tokenizeDescription(text: string): string[] {
-  const stopWords = new Set([
-    'the', 'and', 'with', 'near', 'from', 'lost', 'found', 'this', 'that', 'have',
-    'has', 'was', 'inside', 'around', 'item', 'campus', 'some', 'very', 'my', 'a', 'an', 'in', 'on', 'at',
-  ]);
   return text
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 3 && !stopWords.has(w));
+    .filter((w) => w.length >= 3 && !DESCRIPTIVE_STOP_WORDS.has(w));
+}
+
+function normalizePercentWeights(raw: {
+  visualEmbedding: number;
+  attributeMatch: number;
+  locationProximity: number;
+  temporalPlausibility: number;
+}) {
+  const keys = [
+    'visualEmbedding',
+    'attributeMatch',
+    'locationProximity',
+    'temporalPlausibility',
+  ] as const;
+  const total = keys.reduce((acc, k) => acc + raw[k], 0) || 1;
+  const exactPcts = keys.map((k) => (raw[k] / total) * 100);
+  const floors = exactPcts.map((p) => Math.floor(p));
+  let remainder = 100 - floors.reduce((a, b) => a + b, 0);
+
+  const rankedIndices = exactPcts
+    .map((p, idx) => ({ idx, frac: p - floors[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+
+  for (let i = 0; i < rankedIndices.length && remainder > 0; i += 1) {
+    if (raw[keys[rankedIndices[i].idx]] > 0) {
+      floors[rankedIndices[i].idx] += 1;
+      remainder -= 1;
+    }
+  }
+
+  return {
+    visualEmbedding: Number((floors[0] / 100).toFixed(2)),
+    attributeMatch: Number((floors[1] / 100).toFixed(2)),
+    locationProximity: Number((floors[2] / 100).toFixed(2)),
+    temporalPlausibility: Number((floors[3] / 100).toFixed(2)),
+  };
 }
 
 export function scoreCandidateMatch(
@@ -124,18 +163,7 @@ export function scoreCandidateMatch(
     locationProximity: 0.22,
     temporalPlausibility: 0.15,
   };
-  const weightSum =
-    baseWeights.visualEmbedding +
-    baseWeights.attributeMatch +
-    baseWeights.locationProximity +
-    baseWeights.temporalPlausibility;
-
-  const weightsUsed = {
-    visualEmbedding: Number((baseWeights.visualEmbedding / weightSum).toFixed(3)),
-    attributeMatch: Number((baseWeights.attributeMatch / weightSum).toFixed(3)),
-    locationProximity: Number((baseWeights.locationProximity / weightSum).toFixed(3)),
-    temporalPlausibility: Number((baseWeights.temporalPlausibility / weightSum).toFixed(3)),
-  };
+  const weightsUsed = normalizePercentWeights(baseWeights);
 
   let overallScore =
     (rawEmbeddingSim ?? 0) * weightsUsed.visualEmbedding +

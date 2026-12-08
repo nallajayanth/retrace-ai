@@ -11,6 +11,7 @@ export interface AppConfig {
   gcsBucketName: string;
   storageMode: 'auto' | 'firestore' | 'local';
   googleCloudProject: string;
+  allowDemoSandboxReset: boolean;
 }
 
 export function loadConfig(): AppConfig {
@@ -27,5 +28,6 @@ export function loadConfig(): AppConfig {
     gcsBucketName: (process.env.GCS_BUCKET_NAME || '').trim(),
     storageMode,
     googleCloudProject: (process.env.GOOGLE_CLOUD_PROJECT || '').trim(),
+    allowDemoSandboxReset: process.env.ALLOW_DEMO_SANDBOX_RESET === 'true',
   };
 }

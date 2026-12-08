@@ -109,12 +109,16 @@ export function createApp(deps: AppDependencies) {
         gemini.getVerifiedModels(),
       ]);
 
+      const demoSandboxMode =
+        store.backendName !== 'firestore' || config.allowDemoSandboxReset;
+
       res.status(dbOk ? 200 : 503).json({
         status: dbOk ? 'ok' : 'degraded',
         service: 'retrace-ai',
         storageBackend: store.backendName,
         mediaBackend: mediaStorage.backendName,
         databaseConnected: dbOk,
+        demoSandboxMode,
         gemini: geminiModels,
         timestamp: new Date().toISOString(),
       });
@@ -411,8 +415,17 @@ export function createApp(deps: AppDependencies) {
 
   app.post('/api/demo/reset', async (_req: Request, res: Response, next: NextFunction) => {
     try {
+      const canResetFullSandbox =
+        store.backendName !== 'firestore' || config.allowDemoSandboxReset;
+      if (canResetFullSandbox) {
+        await store.clearAll();
+      }
       const seeded = await seedCampusDemoScenario(store, orchestrator);
-      res.json({ ok: true, ...seeded });
+      res.json({
+        ok: true,
+        resetScope: canResetFullSandbox ? 'full-sandbox' : 'demo-records-only',
+        ...seeded,
+      });
     } catch (err) {
       next(err);
     }

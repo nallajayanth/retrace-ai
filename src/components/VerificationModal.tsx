@@ -134,10 +134,21 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                 <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-emerald-300">
                   {claim.handoverPin}
                 </div>
-                <p className="mt-2 text-xs text-slate-300">
-                  Meetup Point: <strong className="text-white">{claim.handoverDesk}</strong>. Switch
-                  to <strong>Finder View</strong> to test confirming this PIN.
+                <p className="mt-2 text-xs text-slate-200">
+                  Meetup Point: <strong className="text-white">{claim.handoverDesk}</strong>
                 </p>
+                <ol className="mt-2 list-inside list-decimal space-y-1 text-xs text-slate-300">
+                  <li>Keep this PIN private — only the authorized owner can view it here.</li>
+                  <li>
+                    Switch to <strong>Finder View</strong> using the top header toggle (or meet the
+                    finder at the desk).
+                  </li>
+                  <li>
+                    Have the finder enter this 6-character PIN under{' '}
+                    <strong>Confirm Owner&apos;s 6-Char Handover PIN</strong> and click{' '}
+                    <strong>Complete Recovery</strong>.
+                  </li>
+                </ol>
               </div>
             )}
           </div>

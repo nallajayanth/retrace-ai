@@ -159,6 +159,7 @@ export class WorkflowOrchestrator {
       mediaId,
       hasImage: Boolean(mediaId),
       isDemoSeed: Boolean(params.isDemoSeed),
+      isDemoSession: Boolean(params.input.isDemoSession),
       visualFingerprint: visionResult.fingerprint,
       embedding: visionResult.embedding,
     };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Camera, Lock, Sparkles, Upload } from 'lucide-react';
+import { Camera, Lock, Sparkles, Upload, X } from 'lucide-react';
 import {
   CAMPUS_ZONES,
   ITEM_CATEGORIES,
@@ -7,6 +7,7 @@ import {
   ItemType,
 } from '../../shared/domain';
 import { compressImageToJpeg, submitReport } from '../api/client';
+import { CampusZoneMap } from './CampusZoneMap';
 
 interface ReportFormProps {
   onSubmitted: (result: { itemTitle: string; matchCount: number }) => Promise<void>;
@@ -29,6 +30,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
   );
   const [reporterAlias, setReporterAlias] = useState('');
   const [privateNotes, setPrivateNotes] = useState('');
+  const [isDemoSession, setIsDemoSession] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -48,7 +50,13 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
     setPrivateNotes(
       'Silver USB-C charger + red origami crane keychain in front zip pocket; CS-2026 under strap.',
     );
+    setIsDemoSession(true);
     setError(null);
+  };
+
+  const clearPhoto = () => {
+    setImageFile(null);
+    setPreviewUrl(null);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -85,6 +93,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
       formData.append('occurredAt', new Date(occurredAt).toISOString());
       formData.append('reporterAlias', reporterAlias.trim() || 'Campus Member');
       formData.append('privateNotes', privateNotes.trim());
+      formData.append('isDemoSession', String(isDemoSession));
 
       if (imageFile) {
         const compressed = await compressImageToJpeg(imageFile, 1024);
@@ -96,6 +105,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
       setDescription('');
       setLocationDetail('');
       setPrivateNotes('');
+      setIsDemoSession(false);
       setImageFile(null);
       setPreviewUrl(null);
       await onSubmitted({
@@ -269,6 +279,8 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
           </div>
         </div>
 
+        <CampusZoneMap selectedZoneId={campusZoneId} onSelectZone={setCampusZoneId} />
+
         <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4">
           <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-indigo-200">
             <Lock className="h-4 w-4 text-indigo-300" aria-hidden="true" />
@@ -312,7 +324,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
             <label htmlFor="item-photo" className="mb-1.5 block text-sm font-medium text-slate-200">
               Item Photo (Optional, auto-compressed)
             </label>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <label
                 htmlFor="item-photo"
                 className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-slate-200 hover:border-slate-500"
@@ -327,12 +339,25 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
                 onChange={handleFileChange}
                 className="sr-only"
               />
-              {previewUrl && (
-                <img
-                  src={previewUrl}
-                  alt="Selected item preview"
-                  className="h-11 w-11 rounded-lg border border-slate-700 object-cover"
-                />
+              {previewUrl && imageFile && (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5">
+                  <img
+                    src={previewUrl}
+                    alt="Selected item preview"
+                    className="h-9 w-9 rounded-lg object-cover"
+                  />
+                  <span className="text-[11px] text-slate-300">
+                    {Math.max(1, Math.round(imageFile.size / 1024))} KB → ≤1024px JPEG
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearPhoto}
+                    aria-label="Remove selected photo"
+                    className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               )}
             </div>
           </div>

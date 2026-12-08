@@ -31,6 +31,7 @@ export interface StoredItemRecord {
   mediaId: string | null;
   hasImage: boolean;
   isDemoSeed: boolean;
+  isDemoSession?: boolean;
   visualFingerprint: VisualFingerprint;
   embedding: number[] | null;
 }
@@ -321,7 +322,7 @@ export class LocalDataStore implements DataStore {
     await this.ensureLoaded();
     const demoItemIds = new Set(
       Object.values(this.data.items)
-        .filter((i) => i.isDemoSeed)
+        .filter((i) => i.isDemoSeed || i.isDemoSession)
         .map((i) => i.id),
     );
     for (const id of demoItemIds) {
@@ -480,12 +481,18 @@ export class FirestoreDataStore implements DataStore {
   }
 
   async clearDemoSeedData(): Promise<void> {
-    const itemsSnap = await this.db.collection('items').where('isDemoSeed', '==', true).get();
-    const demoIds = new Set(itemsSnap.docs.map((d) => d.id));
+    const [seedSnap, sessionSnap] = await Promise.all([
+      this.db.collection('items').where('isDemoSeed', '==', true).get(),
+      this.db.collection('items').where('isDemoSession', '==', true).get(),
+    ]);
+    const allDemoDocs = new Map(
+      [...seedSnap.docs, ...sessionSnap.docs].map((d) => [d.id, d]),
+    );
+    const demoIds = new Set(allDemoDocs.keys());
     if (demoIds.size === 0) return;
 
     const batch = this.db.batch();
-    for (const doc of itemsSnap.docs) {
+    for (const doc of allDemoDocs.values()) {
       const item = doc.data() as StoredItemRecord;
       if (item.mediaId) {
         batch.delete(this.db.collection('report_media').doc(item.mediaId));

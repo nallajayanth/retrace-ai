@@ -37,6 +37,39 @@ const TIER_STYLES = {
   },
 };
 
+function toExactPercentWeights(weights: {
+  visualEmbedding: number;
+  attributeMatch: number;
+  locationProximity: number;
+  temporalPlausibility: number;
+}) {
+  const keys = [
+    'visualEmbedding',
+    'attributeMatch',
+    'locationProximity',
+    'temporalPlausibility',
+  ] as const;
+  const total = keys.reduce((acc, k) => acc + weights[k], 0) || 1;
+  const exact = keys.map((k) => (weights[k] / total) * 100);
+  const floors = exact.map((v) => Math.floor(v));
+  let rem = 100 - floors.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((v, idx) => ({ idx, frac: v - floors[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < order.length && rem > 0; i += 1) {
+    if (weights[keys[order[i].idx]] > 0) {
+      floors[order[i].idx] += 1;
+      rem -= 1;
+    }
+  }
+  return {
+    visualEmbedding: floors[0],
+    attributeMatch: floors[1],
+    locationProximity: floors[2],
+    temporalPlausibility: floors[3],
+  };
+}
+
 export const MatchCard: React.FC<MatchCardProps> = ({
   match,
   role,
@@ -50,6 +83,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   const tier = TIER_STYLES[match.confidenceTier];
   const scorePct = Math.round(match.overallScore * 100);
   const completenessPct = Math.round(match.evidenceCompleteness * 100);
+  const pctWeights = toExactPercentWeights(match.modalityBreakdown.weightsUsed);
   const lost = match.lostItem;
   const found = match.foundItem;
   const claim = match.claim;
@@ -156,28 +190,28 @@ export const MatchCard: React.FC<MatchCardProps> = ({
           {
             label: 'Semantic / Vision',
             score: match.modalityBreakdown.visualEmbedding,
-            w: match.modalityBreakdown.weightsUsed.visualEmbedding,
+            w: pctWeights.visualEmbedding,
           },
           {
             label: 'Attributes',
             score: match.modalityBreakdown.attributeMatch,
-            w: match.modalityBreakdown.weightsUsed.attributeMatch,
+            w: pctWeights.attributeMatch,
           },
           {
             label: 'Location Graph',
             score: match.modalityBreakdown.locationProximity,
-            w: match.modalityBreakdown.weightsUsed.locationProximity,
+            w: pctWeights.locationProximity,
           },
           {
             label: 'Timeline',
             score: match.modalityBreakdown.temporalPlausibility,
-            w: match.modalityBreakdown.weightsUsed.temporalPlausibility,
+            w: pctWeights.temporalPlausibility,
           },
         ].map((m) => (
           <div key={m.label} className="rounded-lg bg-slate-900/90 px-3 py-2">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span>{m.label}</span>
-              <span>w={Math.round(m.w * 100)}%</span>
+              <span>w={m.w}%</span>
             </div>
             <div className="mt-1 text-sm font-semibold text-slate-100">
               {m.score === null ? 'N/A' : `${Math.round(m.score * 100)}%`}
@@ -235,10 +269,20 @@ export const MatchCard: React.FC<MatchCardProps> = ({
           <>
             <div className="text-xs text-slate-300">
               {claim?.verdict === 'AUTO_VERIFIED' && claim.handoverPin ? (
-                <span className="inline-flex items-center gap-2 font-semibold text-emerald-300">
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  Verified! Handover PIN: <code className="rounded bg-slate-800 px-2 py-0.5 font-mono text-sm">{claim.handoverPin}</code> · {claim.handoverDesk}
-                </span>
+                <div className="space-y-1 text-emerald-300">
+                  <div className="inline-flex flex-wrap items-center gap-2 font-semibold">
+                    <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Owner-Only Handover PIN:{' '}
+                    <code className="rounded bg-slate-800 px-2 py-0.5 font-mono text-sm">
+                      {claim.handoverPin}
+                    </code>
+                    <span>· {claim.handoverDesk}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    Next step: Switch to <strong>Finder View</strong> in the header so the finder
+                    can enter this PIN to confirm handover and mark the item RECOVERED.
+                  </p>
+                </div>
               ) : claim?.verdict === 'RECOVERED' ? (
                 <span className="font-semibold text-emerald-300">
                   Recovery confirmed and closed.

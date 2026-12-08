@@ -45,6 +45,7 @@ export async function seedCampusDemoScenario(
       reporterAlias: 'Arjun (Lab Assistant)',
       privateNotes:
         'Silver USB-C laptop charger and a red origami crane keychain tucked inside the front zipper pocket; initials CS-2026 written under the left strap.',
+      isDemoSession: false,
     },
     imageBuffer: makeBackpackSvg({
       bodyColor: '#111827',
@@ -70,6 +71,7 @@ export async function seedCampusDemoScenario(
       reporterAlias: 'Coach Menon',
       privateNotes:
         'Blue microfiber gym towel and a silver 4-digit combination padlock inside main compartment.',
+      isDemoSession: false,
     },
     imageBuffer: makeBackpackSvg({
       bodyColor: '#09090b',

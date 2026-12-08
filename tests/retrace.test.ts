@@ -18,6 +18,7 @@ const testConfig: AppConfig = {
   gcsBucketName: '',
   storageMode: 'local',
   googleCloudProject: '',
+  allowDemoSandboxReset: false,
 };
 
 function makeFakeGeminiAdapter(): GeminiAdapter {

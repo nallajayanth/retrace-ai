@@ -84,7 +84,7 @@ export async function issueHandoverAndNotify(
     itemId: lostItem.id,
     matchId: claim.matchId,
     title: `Ownership Verified — Handover PIN Ready`,
-    body: `Present PIN ${pin} at ${desk} to complete recovery of "${foundItem.title}".`,
+    body: `Your ownership is verified. Open your verified claim in Owner View to retrieve your 6-character PIN and present it at ${desk} for "${foundItem.title}".`,
     channel: 'IN_APP',
     read: false,
     createdAt: new Date().toISOString(),

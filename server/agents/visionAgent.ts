@@ -12,6 +12,14 @@ const KNOWN_BRANDS = [
   'puma', 'wildcraft', 'american tourister', 'asus', 'anker',
 ];
 
+export const DESCRIPTIVE_STOP_WORDS = new Set([
+  'the', 'and', 'with', 'near', 'from', 'lost', 'found', 'this', 'that', 'have',
+  'has', 'had', 'was', 'were', 'are', 'for', 'but', 'not', 'you', 'your', 'its',
+  'our', 'inside', 'around', 'about', 'item', 'campus', 'some', 'very', 'left',
+  'while', 'beside', 'outside', 'slightly', 'misplaced', 'studying', 'floor',
+  'table', 'tables', '2nd', '1st', '3rd', 'small', 'large',
+]);
+
 function fallbackExtractFingerprint(params: {
   title: string;
   category: string;
@@ -27,7 +35,7 @@ function fallbackExtractFingerprint(params: {
   const tokens = combined
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 3);
+    .filter((w) => w.length >= 3 && !DESCRIPTIVE_STOP_WORDS.has(w));
 
   const concealedTraits = (params.privateNotes || '')
     .split(/[;\n.]+/)

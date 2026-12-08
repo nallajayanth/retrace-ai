@@ -19,6 +19,7 @@ const baseConfig: AppConfig = {
   gcsBucketName: '',
   storageMode: 'local',
   googleCloudProject: '',
+  allowDemoSandboxReset: false,
 };
 
 function makeFallbackGemini(): GeminiAdapter {
@@ -176,7 +177,7 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       .send({ pin });
     expect(dupPinRes.status).toBe(409);
 
-    // 10. Notifications & Agent Activity logs contain no private vault leaks
+    // 10. Notifications & Agent Activity logs contain no private vault leaks OR raw handover PINs
     const [runsRes, notifRes] = await Promise.all([
       request(app).get('/api/agent-runs'),
       request(app).get('/api/notifications'),
@@ -185,8 +186,43 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     expect(runsRes.body.runs.length).toBeGreaterThanOrEqual(7);
     expect(JSON.stringify(runsRes.body)).not.toContain('origami');
     expect(JSON.stringify(runsRes.body)).not.toContain('CS-2026');
+    expect(JSON.stringify(runsRes.body)).not.toContain(pin);
     expect(notifRes.status).toBe(200);
     expect(notifRes.body.notifications.length).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(notifRes.body)).not.toContain(pin);
+
+    // 11. Modality weights sum to exactly 100% & stopwords filtered from shared traits
+    const w = lostRes.body.matches[0].modalityBreakdown.weightsUsed;
+    const weightPctSum =
+      Math.round(w.visualEmbedding * 100) +
+      Math.round(w.attributeMatch * 100) +
+      Math.round(w.locationProximity * 100) +
+      Math.round(w.temporalPlausibility * 100);
+    expect(weightPctSum).toBe(100);
+    const sharedLine = lostRes.body.matches[0].supportingEvidence.find((e: string) =>
+      e.startsWith('Shared descriptive traits:'),
+    );
+    if (sharedLine) {
+      expect(sharedLine).not.toMatch(/\b(the|near|and|with|left)\b/i);
+    }
+
+    // 12. Clean demo reset restores exactly 2 seeded backpacks, 0 matches/claims/notifications, fresh logs
+    const secondReset = await request(app).post('/api/demo/reset');
+    expect(secondReset.status).toBe(200);
+    expect(secondReset.body.resetScope).toBe('full-sandbox');
+    const [postItems, postMatches, postNotifs, postRuns] = await Promise.all([
+      request(app).get('/api/items'),
+      request(app).get('/api/matches'),
+      request(app).get('/api/notifications'),
+      request(app).get('/api/agent-runs'),
+    ]);
+    expect(postItems.body.items).toHaveLength(2);
+    expect(postMatches.body.matches).toHaveLength(0);
+    expect(postNotifs.body.notifications).toHaveLength(0);
+    expect(postRuns.body.runs).toHaveLength(8);
+    expect(
+      postRuns.body.runs.some((r: { decision: string }) => r.decision === 'ITEM_RECOVERED'),
+    ).toBe(false);
   });
 
   it('prevents unauthorized recovery on wrong claimant and enforces attempt cap + concurrency safety', async () => {
@@ -430,5 +466,85 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
     const id = notifs.body.notifications[0].id;
     const readRes = await request(app).post(`/api/notifications/${id}/read`);
     expect(readRes.status).toBe(200);
+  });
+
+  it('preserves real user records during demo reset when running in production firestore mode', async () => {
+    const inner = new LocalDataStore(':memory:');
+    // Simulate a Firestore-backed production store where allowDemoSandboxReset is false
+    const prodLikeStore: DataStore = {
+      ...inner,
+      backendName: 'firestore',
+      checkConnectivity: () => inner.checkConnectivity(),
+      saveItem: (i) => inner.saveItem(i),
+      getItem: (id) => inner.getItem(id),
+      listItems: () => inner.listItems(),
+      updateItemStatus: (id, s) => inner.updateItemStatus(id, s),
+      saveVault: (v) => inner.saveVault(v),
+      getVault: (id) => inner.getVault(id),
+      saveMatch: (m) => inner.saveMatch(m),
+      getMatch: (id) => inner.getMatch(id),
+      listMatches: () => inner.listMatches(),
+      updateMatchStatus: (id, s) => inner.updateMatchStatus(id, s),
+      saveClaim: (c) => inner.saveClaim(c),
+      getClaim: (id) => inner.getClaim(id),
+      getClaimByMatchId: (id) => inner.getClaimByMatchId(id),
+      listClaims: () => inner.listClaims(),
+      saveAgentRun: (r) => inner.saveAgentRun(r),
+      listAgentRuns: (l) => inner.listAgentRuns(l),
+      saveNotification: (n) => inner.saveNotification(n),
+      listNotifications: (l) => inner.listNotifications(l),
+      markNotificationRead: (id) => inner.markNotificationRead(id),
+      saveMediaRecord: (m) => inner.saveMediaRecord(m),
+      getMediaRecord: (id) => inner.getMediaRecord(id),
+      clearDemoSeedData: () => inner.clearDemoSeedData(),
+      clearAll: () => inner.clearAll(),
+    };
+
+    const media = createMediaStorage(baseConfig, prodLikeStore);
+    const { app } = createApp({
+      config: { ...baseConfig, nodeEnv: 'production', allowDemoSandboxReset: false },
+      store: prodLikeStore,
+      mediaStorage: media,
+      gemini: makeFallbackGemini(),
+    });
+
+    // Real user submits a non-demo report
+    const realReport = await request(app)
+      .post('/api/items')
+      .send({
+        type: 'LOST',
+        title: 'Real User Silver Keys',
+        category: 'Keys & Accessories',
+        description: 'Lost apartment keys with brass fob near central library',
+        campusZoneId: 'central-library',
+        occurredAt: new Date(Date.now() - 3600_000).toISOString(),
+        isDemoSession: false,
+      });
+    expect(realReport.status).toBe(201);
+
+    // Demo session user also submits a guided demo report
+    const demoReport = await request(app)
+      .post('/api/items')
+      .send({
+        type: 'LOST',
+        title: 'Guided Demo Backpack',
+        category: 'Backpacks & Bags',
+        description: 'Demo backpack report',
+        campusZoneId: 'science-block',
+        occurredAt: new Date(Date.now() - 3600_000).toISOString(),
+        isDemoSession: true,
+      });
+    expect(demoReport.status).toBe(201);
+
+    // Demo reset in production removes demo items/sessions but preserves real user items!
+    const resetRes = await request(app).post('/api/demo/reset');
+    expect(resetRes.status).toBe(200);
+    expect(resetRes.body.resetScope).toBe('demo-records-only');
+
+    const itemsAfter = await request(app).get('/api/items');
+    const titles = itemsAfter.body.items.map((i: { title: string }) => i.title);
+    expect(titles).toContain('Real User Silver Keys');
+    expect(titles).not.toContain('Guided Demo Backpack');
+    expect(itemsAfter.body.items).toHaveLength(3); // 2 seeded + 1 real user
   });
 });

@@ -128,6 +128,11 @@ export const CreateItemInputSchema = z.object({
     }),
   reporterAlias: z.string().trim().min(2).max(40).optional().default('Campus Member'),
   privateNotes: z.string().trim().max(600).optional().default(''),
+  isDemoSession: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((v) => v === true || v === 'true')
+    .optional()
+    .default(false),
 });
 export type CreateItemInput = z.infer<typeof CreateItemInputSchema>;
 

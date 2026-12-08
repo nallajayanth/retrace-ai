@@ -16,6 +16,7 @@ export interface HealthResponse {
   storageBackend: string;
   mediaBackend: string;
   databaseConnected: boolean;
+  demoSandboxMode?: boolean;
   gemini: {
     configured: boolean;
     textModel: string | null;
