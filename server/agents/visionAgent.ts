@@ -1,0 +1,132 @@
+import { ExecutionMode, VisualFingerprint } from '../../shared/domain.js';
+import { GeminiAdapter } from '../services/geminiService.js';
+
+const KNOWN_COLORS = [
+  'black', 'navy', 'blue', 'red', 'green', 'grey', 'gray', 'silver',
+  'white', 'brown', 'tan', 'yellow', 'orange', 'purple', 'pink', 'gold',
+];
+
+const KNOWN_BRANDS = [
+  'jansport', 'nike', 'adidas', 'apple', 'samsung', 'sony', 'lenovo', 'dell',
+  'hp', 'hydroflask', 'hydro flask', 'casio', 'fossil', 'north face', 'herschel',
+  'puma', 'wildcraft', 'american tourister', 'asus', 'anker',
+];
+
+function fallbackExtractFingerprint(params: {
+  title: string;
+  category: string;
+  description: string;
+  privateNotes?: string;
+}): {
+  fingerprint: VisualFingerprint;
+  concealedTraits: string[];
+} {
+  const combined = `${params.title} ${params.description}`.toLowerCase();
+  const colors = KNOWN_COLORS.filter((c) => combined.includes(c));
+  const brandMatch = KNOWN_BRANDS.find((b) => combined.includes(b)) ?? null;
+  const tokens = combined
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+
+  const concealedTraits: string[] = [];
+  if (params.privateNotes?.trim()) {
+    concealedTraits.push(params.privateNotes.trim());
+  }
+
+  return {
+    fingerprint: {
+      category: params.category,
+      primaryColors: colors.length > 0 ? colors.slice(0, 2) : [],
+      secondaryColors: colors.slice(2, 4),
+      brandOrText: brandMatch,
+      materialOrTexture: combined.includes('canvas')
+        ? 'canvas'
+        : combined.includes('leather')
+          ? 'leather'
+          : combined.includes('metal')
+            ? 'metal'
+            : null,
+      distinctiveFeatures: Array.from(new Set(tokens)).slice(0, 6),
+      conditionNotes: null,
+      keywords: Array.from(new Set(tokens)).slice(0, 10),
+    },
+    concealedTraits,
+  };
+}
+
+function deterministicFallbackVector(text: string): number[] {
+  // Deterministic 64-dim hashed bag-of-n-grams embedding for zero-credential tests/fallback
+  const dims = 64;
+  const vec = new Array<number>(dims).fill(0);
+  const clean = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  const words = clean.split(/\s+/).filter(Boolean);
+  for (const w of words) {
+    let hash = 2166136261;
+    for (let i = 0; i < w.length; i += 1) {
+      hash ^= w.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const idx = Math.abs(hash) % dims;
+    vec[idx] += 1;
+  }
+  const norm = Math.sqrt(vec.reduce((acc, v) => acc + v * v, 0)) || 1;
+  return vec.map((v) => Number((v / norm).toFixed(5)));
+}
+
+export interface VisionAgentResult {
+  fingerprint: VisualFingerprint;
+  concealedTraits: string[];
+  embedding: number[];
+  mode: ExecutionMode;
+  modelUsed: string | null;
+  summary: string;
+}
+
+export async function runVisionAgent(
+  gemini: GeminiAdapter,
+  params: {
+    type: 'LOST' | 'FOUND';
+    title: string;
+    category: string;
+    description: string;
+    privateNotes?: string;
+    imageBase64?: string;
+    imageMimeType?: string;
+  },
+): Promise<VisionAgentResult> {
+  const aiAnalysis = await gemini.analyzeItem(params);
+  const embedInputText = `${params.category} ${params.title} ${params.description}`;
+  const aiEmbed = await gemini.embedItem({
+    text: embedInputText,
+    imageBase64: params.imageBase64,
+    imageMimeType: params.imageMimeType,
+  });
+
+  if (aiAnalysis) {
+    const concealed = [
+      ...aiAnalysis.concealedTraits,
+      ...(params.privateNotes?.trim() ? [params.privateNotes.trim()] : []),
+    ];
+    return {
+      fingerprint: aiAnalysis.fingerprint,
+      concealedTraits: Array.from(new Set(concealed)),
+      embedding: aiEmbed?.vector ?? deterministicFallbackVector(embedInputText),
+      mode: 'AI',
+      modelUsed: aiEmbed ? `${aiAnalysis.modelUsed} + ${aiEmbed.modelUsed}` : aiAnalysis.modelUsed,
+      summary: `Extracted ${aiAnalysis.fingerprint.primaryColors.join('/') || 'visual'} fingerprint and ${concealed.length} concealed trait(s) via ${aiAnalysis.modelUsed}.`,
+    };
+  }
+
+  const fallback = fallbackExtractFingerprint(params);
+  return {
+    fingerprint: fallback.fingerprint,
+    concealedTraits: fallback.concealedTraits,
+    embedding: aiEmbed?.vector ?? deterministicFallbackVector(embedInputText),
+    mode: gemini.isConfigured() ? 'FALLBACK' : 'FALLBACK',
+    modelUsed: aiEmbed?.modelUsed ?? 'deterministic-fingerprint-fallback',
+    summary: gemini.isConfigured()
+      ? 'Gemini vision unavailable or timed out; used deterministic keyword/color extractor fallback.'
+      : 'GEMINI_API_KEY not set; used deterministic keyword/color extractor fallback.',
+  };
+}

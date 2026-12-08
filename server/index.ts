@@ -1,0 +1,18 @@
+import { loadConfig } from './config/env.js';
+import { createDataStore } from './repositories/dataStore.js';
+import { LiveGeminiAdapter } from './services/geminiService.js';
+import { createMediaStorage } from './services/mediaStorage.js';
+import { createApp } from './app.js';
+
+const config = loadConfig();
+const store = createDataStore(config);
+const mediaStorage = createMediaStorage(config, store);
+const gemini = new LiveGeminiAdapter(config);
+
+const { app } = createApp({ config, store, mediaStorage, gemini });
+
+app.listen(config.port, () => {
+  console.log(
+    `[RETRACE AI] listening on port ${config.port} (storage=${store.backendName}, media=${mediaStorage.backendName}, geminiConfigured=${gemini.isConfigured()})`,
+  );
+});

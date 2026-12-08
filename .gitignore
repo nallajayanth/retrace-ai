@@ -1,0 +1,21 @@
+# Dependencies & build artifacts
+node_modules/
+dist-client/
+dist-server/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*service-account*.json
+firebase-debug.log
+.retrace-local-data/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
