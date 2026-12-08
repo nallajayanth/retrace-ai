@@ -3,24 +3,37 @@ import { CAMPUS_ZONE_MAP, CAMPUS_ZONES } from '../../shared/domain';
 
 interface CampusZoneMapProps {
   selectedZoneId: string;
-  onSelectZone: (zoneId: string) => void;
+  onSelectZone?: (zoneId: string) => void;
+  secondaryZoneId?: string;
+  secondaryLabel?: string;
+  primaryLabel?: string;
+  readOnly?: boolean;
 }
 
-function projectCoord(x: number, y: number): { px: number; py: number } {
+function projectCoord(x: number, y: number): { leftPct: number; topPct: number; px: number; py: number } {
   // Maps x in [2..7] and y in [0..6] onto a clean 460x220 schematic canvas
-  const px = 45 + ((x - 2) / 5) * 370;
-  const py = 185 - (y / 6) * 145;
-  return { px, py };
+  const px = 52 + ((x - 2) / 5) * 356;
+  const py = 180 - (y / 6) * 136;
+  return {
+    px,
+    py,
+    leftPct: (px / 460) * 100,
+    topPct: (py / 220) * 100,
+  };
 }
 
 export const CampusZoneMap: React.FC<CampusZoneMapProps> = ({
   selectedZoneId,
   onSelectZone,
+  secondaryZoneId,
+  primaryLabel = 'Selected',
+  secondaryLabel = 'Match Zone',
+  readOnly = false,
 }) => {
   const selectedZone = CAMPUS_ZONE_MAP[selectedZoneId];
+  const secondaryZone = secondaryZoneId ? CAMPUS_ZONE_MAP[secondaryZoneId] : undefined;
   const adjacentSet = new Set(selectedZone?.adjacent ?? []);
 
-  // Deduplicate undirected adjacency edges
   const edges: Array<{ from: string; to: string }> = [];
   const seen = new Set<string>();
   for (const zone of CAMPUS_ZONES) {
@@ -34,26 +47,43 @@ export const CampusZoneMap: React.FC<CampusZoneMapProps> = ({
   }
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3.5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-slate-200">
-          Interactive Campus Zone Schematic (Click a zone to select)
+    <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-[#0F172A]">
+          {readOnly
+            ? 'Campus Spatial Relationship'
+            : 'Interactive Campus Zone Schematic'}
         </span>
-        <span className="text-slate-400">
-          Selected:{' '}
-          <strong className="text-sky-300">
-            {selectedZone?.shortName || selectedZoneId}
-          </strong>
-        </span>
+        <div className="flex flex-wrap items-center gap-3 text-[#475569]">
+          <span>
+            {primaryLabel}:{' '}
+            <strong className="text-[#1D4ED8]">
+              {selectedZone?.shortName || selectedZoneId}
+            </strong>
+          </span>
+          {secondaryZone && (
+            <span>
+              {secondaryLabel}:{' '}
+              <strong className="text-[#047857]">{secondaryZone.shortName}</strong>
+            </span>
+          )}
+        </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="relative h-52 w-full overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
         <svg
           viewBox="0 0 460 220"
-          role="img"
-          aria-label="Campus zone adjacency schematic"
-          className="h-44 w-full min-w-[320px] select-none rounded-lg bg-slate-900/70"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="h-full w-full select-none"
         >
+          <defs>
+            <pattern id="campus-grid" width="23" height="22" patternUnits="userSpaceOnUse">
+              <path d="M 23 0 L 0 0 0 22" fill="none" stroke="#F1F5F9" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect width="460" height="220" fill="url(#campus-grid)" />
+
           {edges.map(({ from, to }) => {
             const zA = CAMPUS_ZONE_MAP[from];
             const zB = CAMPUS_ZONE_MAP[to];
@@ -68,59 +98,79 @@ export const CampusZoneMap: React.FC<CampusZoneMapProps> = ({
                 y1={pA.py}
                 x2={pB.px}
                 y2={pB.py}
-                stroke={isHighlighted ? '#38bdf8' : '#334155'}
+                stroke={isHighlighted ? '#93C5FD' : '#E2E8F0'}
                 strokeWidth={isHighlighted ? 2.5 : 1.5}
                 strokeDasharray={isHighlighted ? undefined : '4 3'}
               />
             );
           })}
 
+          {secondaryZone && selectedZone && secondaryZoneId !== selectedZoneId && (
+            <line
+              x1={projectCoord(selectedZone.x, selectedZone.y).px}
+              y1={projectCoord(selectedZone.x, selectedZone.y).py}
+              x2={projectCoord(secondaryZone.x, secondaryZone.y).px}
+              y2={projectCoord(secondaryZone.x, secondaryZone.y).py}
+              stroke="#1D4ED8"
+              strokeWidth={2.5}
+              strokeDasharray="6 4"
+            />
+          )}
+        </svg>
+
+        <div
+          role={readOnly ? 'list' : 'group'}
+          aria-label="Campus Zones"
+          className="absolute inset-0"
+        >
           {CAMPUS_ZONES.map((zone) => {
-            const { px, py } = projectCoord(zone.x, zone.y);
+            const { leftPct, topPct } = projectCoord(zone.x, zone.y);
             const isSelected = zone.id === selectedZoneId;
-            const isAdjacent = adjacentSet.has(zone.id);
-            return (
-              <g
-                key={zone.id}
-                role="button"
-                tabIndex={0}
-                aria-pressed={isSelected}
-                aria-label={`Select ${zone.name}${isAdjacent ? ' (adjacent zone)' : ''}`}
-                onClick={() => onSelectZone(zone.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectZone(zone.id);
-                  }
-                }}
-                className="cursor-pointer focus:outline-none"
-              >
-                <circle
-                  cx={px}
-                  cy={py}
-                  r={isSelected ? 14 : 11}
-                  fill={isSelected ? '#0ea5e9' : isAdjacent ? '#1e293b' : '#0f172a'}
-                  stroke={isSelected ? '#e0f2fe' : isAdjacent ? '#38bdf8' : '#64748b'}
-                  strokeWidth={isSelected ? 2.5 : 1.75}
-                />
-                <text
-                  x={px}
-                  y={py + 24}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fontWeight={isSelected ? '700' : '500'}
-                  fill={isSelected ? '#7dd3fc' : '#cbd5e1'}
+            const isSecondary = zone.id === secondaryZoneId && !isSelected;
+            const isAdjacent = !secondaryZoneId && adjacentSet.has(zone.id);
+
+            const pillStyle = isSelected
+              ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-sm'
+              : isSecondary
+                ? 'border-[#047857] bg-[#ECFDF5] text-[#047857] shadow-sm'
+                : isAdjacent
+                  ? 'border-[#93C5FD] bg-[#EFF6FF] text-[#1E40AF]'
+                  : 'border-[#CBD5E1] bg-white text-[#334155] hover:border-[#64748B]';
+
+            if (readOnly) {
+              return (
+                <div
+                  key={zone.id}
+                  role="listitem"
+                  style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${pillStyle}`}
                 >
                   {zone.shortName}
-                </text>
-              </g>
+                </div>
+              );
+            }
+
+            return (
+              <button
+                key={zone.id}
+                type="button"
+                aria-pressed={isSelected}
+                aria-label={`Select ${zone.name}${isAdjacent ? ' (adjacent zone)' : ''}`}
+                onClick={() => onSelectZone?.(zone.id)}
+                style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${pillStyle}`}
+              >
+                {zone.shortName}
+              </button>
             );
           })}
-        </svg>
+        </div>
       </div>
 
-      <p className="mt-2 text-[11px] text-slate-400">
-        Highlighted lines show 1-hop adjacent campus zones used by ContextAgent spatial scoring.
+      <p className="mt-2 text-[11px] text-[#64748B]">
+        {readOnly
+          ? 'Dashed line links Lost and Found zones used by ContextAgent spatial scoring.'
+          : 'Click or tab to any zone to sync your location; blue lines highlight 1-hop adjacent zones.'}
       </p>
     </div>
   );

@@ -119,46 +119,55 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
     }
   };
 
+  const errorId = error ? 'report-form-error' : undefined;
+
   return (
     <section
       aria-labelledby="report-form-heading"
-      className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl"
+      className="rounded-xl border border-[#E2E8F0] bg-white p-6 shadow-xs"
     >
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
         <div>
-          <h2 id="report-form-heading" className="text-xl font-semibold text-white">
+          <h2 id="report-form-heading" className="text-xl font-bold text-[#0F172A]">
             Submit Lost or Found Report
           </h2>
-          <p className="mt-1 text-sm text-slate-300">
-            Triggers live Vision extraction, Campus Context scoring, and Explainable Matching.
+          <p className="mt-1 text-sm text-[#475569]">
+            Runs Vision extraction, Campus Context scoring, and Explainable Matching automatically.
           </p>
         </div>
 
         <button
           type="button"
           onClick={loadBackpackDemoPreset}
-          className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-medium text-sky-200 transition hover:bg-sky-500/20"
+          className="inline-flex items-center gap-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
         >
           <Sparkles className="h-4 w-4" aria-hidden="true" />
           Prefill Guided Demo: Lost Backpack
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      <form
+        onSubmit={handleSubmit}
+        aria-describedby={errorId}
+        className="space-y-5"
+        noValidate
+      >
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-slate-200">Report Type</legend>
+          <legend className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#475569]">
+            Report Type
+          </legend>
           <div className="grid grid-cols-2 gap-3">
             {(['LOST', 'FOUND'] as const).map((option) => {
               const active = type === option;
               return (
                 <label
                   key={option}
-                  className={`flex cursor-pointer items-center justify-center rounded-xl border px-4 py-3 text-sm font-semibold transition ${
+                  className={`flex cursor-pointer items-center justify-center rounded-lg border px-4 py-3 text-sm font-semibold transition ${
                     active
                       ? option === 'LOST'
-                        ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                        : 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
-                      : 'border-slate-700 bg-slate-950/60 text-slate-300 hover:border-slate-600'
+                        ? 'border-[#B45309] bg-[#FFFBEB] text-[#B45309]'
+                        : 'border-[#047857] bg-[#ECFDF5] text-[#047857]'
+                      : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#475569] hover:border-[#94A3B8]'
                   }`}
                 >
                   <input
@@ -178,8 +187,8 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label htmlFor="item-title" className="mb-1.5 block text-sm font-medium text-slate-200">
-              Item Title <span className="text-rose-400">*</span>
+            <label htmlFor="item-title" className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
+              Item Title <span className="text-[#BE123C]">*</span>
             </label>
             <input
               id="item-title"
@@ -187,22 +196,23 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
               required
               minLength={3}
               maxLength={100}
+              aria-invalid={Boolean(error && title.trim().length < 3)}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Black JanSport Canvas Backpack"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder-[#94A3B8]"
             />
           </div>
 
           <div>
-            <label htmlFor="item-category" className="mb-1.5 block text-sm font-medium text-slate-200">
+            <label htmlFor="item-category" className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
               Category
             </label>
             <select
               id="item-category"
               value={category}
               onChange={(e) => setCategory(e.target.value as ItemCategory)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A]"
             >
               {ITEM_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -214,8 +224,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
         </div>
 
         <div>
-          <label htmlFor="item-description" className="mb-1.5 block text-sm font-medium text-slate-200">
-            Public Visual Description <span className="text-rose-400">*</span>
+          <label
+            htmlFor="item-description"
+            className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
+          >
+            Public Visual Description <span className="text-[#BE123C]">*</span>
           </label>
           <textarea
             id="item-description"
@@ -223,23 +236,24 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
             rows={3}
             minLength={8}
             maxLength={1000}
+            aria-invalid={Boolean(error && description.trim().length < 8)}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Color, brand, general wear, and where you were—avoid putting secret contents here."
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+            placeholder="Color, brand, general wear, and context—keep secret inside contents in the Private Vault below."
+            className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder-[#94A3B8]"
           />
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
           <div>
-            <label htmlFor="campus-zone" className="mb-1.5 block text-sm font-medium text-slate-200">
+            <label htmlFor="campus-zone" className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
               Campus Zone
             </label>
             <select
               id="campus-zone"
               value={campusZoneId}
               onChange={(e) => setCampusZoneId(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A]"
             >
               {CAMPUS_ZONES.map((zone) => (
                 <option key={zone.id} value={zone.id}>
@@ -250,7 +264,10 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
           </div>
 
           <div>
-            <label htmlFor="location-detail" className="mb-1.5 block text-sm font-medium text-slate-200">
+            <label
+              htmlFor="location-detail"
+              className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
+            >
               Specific Spot (Optional)
             </label>
             <input
@@ -260,13 +277,13 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
               value={locationDetail}
               onChange={(e) => setLocationDetail(e.target.value)}
               placeholder="e.g., 2nd floor study tables"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder-[#94A3B8]"
             />
           </div>
 
           <div>
-            <label htmlFor="occurred-at" className="mb-1.5 block text-sm font-medium text-slate-200">
-              Approx. Date & Time
+            <label htmlFor="occurred-at" className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
+              Approx. Date &amp; Time
             </label>
             <input
               id="occurred-at"
@@ -274,23 +291,24 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
               required
               value={occurredAt}
               onChange={(e) => setOccurredAt(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A]"
             />
           </div>
         </div>
 
         <CampusZoneMap selectedZoneId={campusZoneId} onSelectZone={setCampusZoneId} />
 
-        <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4">
-          <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-indigo-200">
-            <Lock className="h-4 w-4 text-indigo-300" aria-hidden="true" />
+        {/* Forensic Blind Vault Field */}
+        <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 p-4">
+          <div className="mb-1 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#4338CA]">
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             <label htmlFor="private-notes">
-              Private Verification Vault Note (Never Shown Publicly)
+              Private Verification Vault Note (Server-Only · Never Published)
             </label>
           </div>
-          <p className="mb-2 text-xs text-slate-300">
+          <p className="mb-2.5 text-xs text-[#475569]">
             {type === 'FOUND'
-              ? 'List inside contents, hidden initials, or subtle marks used to quiz claimants.'
+              ? 'Describe inside contents, initials, or hidden marks used by VerificationAgent to quiz claimants.'
               : 'Optional private details you can confirm if matched (e.g., pocket contents, engraving).'}
           </p>
           <input
@@ -300,14 +318,17 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
             value={privateNotes}
             onChange={(e) => setPrivateNotes(e.target.value)}
             placeholder="e.g., Red origami keychain in front pocket, initials CS-2026 under strap"
-            className="w-full rounded-xl border border-indigo-500/30 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500"
+            className="w-full rounded-lg border border-[#C7D2FE] bg-white px-3.5 py-2 text-sm text-[#0F172A] placeholder-[#94A3B8]"
           />
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label htmlFor="reporter-alias" className="mb-1.5 block text-sm font-medium text-slate-200">
-              Your Display Alias
+            <label
+              htmlFor="reporter-alias"
+              className="mb-1.5 block text-xs font-semibold text-[#0F172A]"
+            >
+              Display Alias
             </label>
             <input
               id="reporter-alias"
@@ -316,20 +337,20 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
               value={reporterAlias}
               onChange={(e) => setReporterAlias(e.target.value)}
               placeholder="e.g., Maya (CS Senior)"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder-[#94A3B8]"
             />
           </div>
 
           <div>
-            <label htmlFor="item-photo" className="mb-1.5 block text-sm font-medium text-slate-200">
-              Item Photo (Optional, auto-compressed)
+            <label htmlFor="item-photo" className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
+              Item Photograph (Optional · Auto-Compressed)
             </label>
             <div className="flex flex-wrap items-center gap-3">
               <label
                 htmlFor="item-photo"
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-slate-200 hover:border-slate-500"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]"
               >
-                <Camera className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                <Camera className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />
                 {imageFile ? imageFile.name : 'Choose JPEG / PNG / WebP'}
               </label>
               <input
@@ -340,20 +361,20 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
                 className="sr-only"
               />
               {previewUrl && imageFile && (
-                <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5">
+                <div className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
                   <img
                     src={previewUrl}
                     alt="Selected item preview"
-                    className="h-9 w-9 rounded-lg object-cover"
+                    className="h-9 w-9 rounded object-cover"
                   />
-                  <span className="text-[11px] text-slate-300">
+                  <span className="tabular-nums text-[11px] text-[#475569]">
                     {Math.max(1, Math.round(imageFile.size / 1024))} KB → ≤1024px JPEG
                   </span>
                   <button
                     type="button"
                     onClick={clearPhoto}
                     aria-label="Remove selected photo"
-                    className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    className="rounded p-1 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#0F172A]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -365,21 +386,27 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
 
         {error && (
           <div
+            id="report-form-error"
             role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+            className="rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-sm text-[#BE123C]"
           >
             {error}
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">
+          <span className="text-xs text-[#64748B]">
+            {submitting
+              ? 'Running Vision → Context → Matching → Recovery Coordinator...'
+              : 'All five investigation stages execute automatically on submit.'}
+          </span>
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Upload className="h-4 w-4" aria-hidden="true" />
-            {submitting ? 'Running 5-Agent Pipeline...' : 'Submit Report & Analyze Matches'}
+            {submitting ? 'Investigating...' : 'Submit & Run 5-Agent Investigation'}
           </button>
         </div>
       </form>

@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  Bell,
+  AlertCircle,
   Compass,
+  LayoutGrid,
   PlusCircle,
   RefreshCw,
   SearchCheck,
   Shield,
+  Sparkles,
 } from 'lucide-react';
-import { AgentRunDTO, CAMPUS_ZONE_MAP, NotificationDTO, PublicItemDTO } from '../shared/domain';
+import { AgentRunDTO, NotificationDTO, PublicItemDTO } from '../shared/domain';
 import {
   EnrichedMatchDTO,
   fetchAgentRuns,
@@ -21,14 +23,17 @@ import {
   resetDemoScenario,
 } from './api/client';
 import { AgentActivityCenter } from './components/AgentActivityCenter';
+import { CampusBoardView } from './components/CampusBoardView';
+import { CaseDetailDrawer } from './components/CaseDetailDrawer';
 import { MatchCard } from './components/MatchCard';
+import { NotificationPopover } from './components/NotificationPopover';
 import { ReportForm } from './components/ReportForm';
 import { VerificationModal } from './components/VerificationModal';
 
-type TabId = 'matches' | 'report' | 'agents';
+type ViewId = 'overview' | 'board' | 'report' | 'pipeline';
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('matches');
+  const [activeView, setActiveView] = useState<ViewId>('overview');
   const [role, setRole] = useState<'OWNER' | 'FINDER'>('OWNER');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [items, setItems] = useState<PublicItemDTO[]>([]);
@@ -36,10 +41,15 @@ export function App() {
   const [runs, setRuns] = useState<AgentRunDTO[]>([]);
   const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
   const [verifyTarget, setVerifyTarget] = useState<EnrichedMatchDTO | null>(null);
+  const [drawerMatch, setDrawerMatch] = useState<EnrichedMatchDTO | null>(null);
+  const [drawerItem, setDrawerItem] = useState<PublicItemDTO | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [resetting, setResetting] = useState(false);
 
   const loadAll = useCallback(async () => {
+    setLoadError(null);
     try {
       const [h, it, ma, ru, no] = await Promise.all([
         fetchHealth(),
@@ -53,6 +63,12 @@ export function App() {
       setMatches(ma);
       setRuns(ru);
       setNotifications(no);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach RETRACE AI investigation server.',
+      );
     } finally {
       setLoading(false);
     }
@@ -64,304 +80,403 @@ export function App() {
 
   const handleReportSubmitted = async (res: { itemTitle: string; matchCount: number }) => {
     setBanner(
-      `Analyzed "${res.itemTitle}" — ${res.matchCount} candidate match(es) ranked across 5 agents.`,
+      `Analyzed "${res.itemTitle}" across 5 agents — ${res.matchCount} candidate match(es) ranked.`,
     );
     await loadAll();
-    setActiveTab('matches');
+    setActiveView('overview');
   };
 
   const handleResetDemo = async () => {
-    await resetDemoScenario();
-    setBanner(
-      'Demo sandbox reset cleanly: 2 seeded Found backpacks restored, test matches/claims/logs cleared. Click "Prefill Guided Demo" to run the flow.',
-    );
-    await loadAll();
-    setActiveTab('report');
+    setResetting(true);
+    setLoadError(null);
+    try {
+      await resetDemoScenario();
+      setDrawerMatch(null);
+      setDrawerItem(null);
+      setVerifyTarget(null);
+      setBanner(
+        'Demo sandbox restored: 2 Found backpacks seeded (Science Block match + Sports Complex decoy). Prefill or submit a Lost Backpack to start.',
+      );
+      await loadAll();
+      setActiveView('report');
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Demo reset failed');
+    } finally {
+      setResetting(false);
+    }
   };
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const metrics = useMemo(() => {
+    const openLost = items.filter((i) => i.type === 'LOST' && i.status !== 'RECOVERED').length;
+    const openFound = items.filter((i) => i.type === 'FOUND' && i.status !== 'RECOVERED').length;
+    const activeMatches = matches.filter((m) => m.status !== 'RECOVERED').length;
+    const recovered = matches.filter((m) => m.status === 'RECOVERED').length;
+    return { openLost, openFound, activeMatches, recovered };
+  }, [items, matches]);
+
+  const navItems = [
+    { id: 'overview' as const, label: 'Overview', icon: SearchCheck, badge: matches.length },
+    { id: 'board' as const, label: 'Campus Board', icon: LayoutGrid, badge: items.length },
+    { id: 'report' as const, label: 'Report Item', icon: PlusCircle, badge: null },
+    { id: 'pipeline' as const, label: 'Agent Pipeline', icon: Activity, badge: runs.length },
+  ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-sky-500 focus:px-4 focus:py-2 focus:text-slate-950"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[#1D4ED8] focus:px-4 focus:py-2 focus:text-white"
       >
         Skip to main content
       </a>
 
-      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
+      {/* Top Sticky Application Header */}
+      <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-              <Compass className="h-6 w-6" aria-hidden="true" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#0F172A] text-white">
+              <Compass className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-white">RETRACE AI</h1>
-              <p className="text-xs text-slate-400">Every lost item has a way back</p>
+              <span className="block text-base font-bold tracking-tight text-[#0F172A]">
+                RETRACE AI
+              </span>
+              <span className="hidden text-[11px] text-[#64748B] sm:block">
+                Evidence-Driven Lost &amp; Found Recovery
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div
-              role="group"
-              aria-label="Demo Perspective Switcher"
-              className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1"
-            >
-              {(['OWNER', 'FINDER'] as const).map((r) => (
+          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+            {navItems.map(({ id, label, icon: Icon, badge }) => {
+              const active = activeView === id;
+              return (
                 <button
-                  key={r}
+                  key={id}
                   type="button"
-                  aria-pressed={role === r}
-                  onClick={() => setRole(r)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    role === r
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setActiveView(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-[#0F172A] text-white'
+                      : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
                   }`}
                 >
-                  {r === 'OWNER' ? 'Owner / Claimant View' : 'Finder View'}
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{label}</span>
+                  {badge !== null && (
+                    <span
+                      className={`tabular-nums rounded-full px-1.5 py-0.5 text-[10px] ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#F1F5F9] text-[#475569]'
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  )}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </nav>
 
+          <div className="flex items-center gap-2">
+            <NotificationPopover
+              role={role}
+              notifications={notifications}
+              onMarkRead={async (id) => {
+                await markNotificationRead(id);
+                await loadAll();
+              }}
+            />
             <button
               type="button"
-              onClick={handleResetDemo}
-              title={
-                health?.demoSandboxMode
-                  ? 'Clears sandbox test data and restores the 2 seeded demo backpacks'
-                  : 'Restores only demo-seeded and guided-demo records without touching user data'
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/70 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              onClick={() => setActiveView('report')}
+              className="hidden rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] sm:inline-flex"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              {health?.demoSandboxMode === false ? 'Reset Demo Items' : 'Reset Demo Sandbox'}
+              + Report Item
             </button>
           </div>
         </div>
 
-        {/* Google Services & System Health Telemetry Strip */}
-        <div className="border-t border-slate-800/80 bg-slate-950/70">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-slate-400">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 text-emerald-300">
+        {/* Mobile Nav Row */}
+        <nav
+          aria-label="Mobile navigation"
+          className="flex gap-1 overflow-x-auto border-t border-[#E2E8F0] px-4 py-2 md:hidden"
+        >
+          {navItems.map(({ id, label, icon: Icon, badge }) => {
+            const active = activeView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveView(id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  active ? 'bg-[#0F172A] text-white' : 'bg-[#F8FAFC] text-[#475569]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{label}</span>
+                {badge !== null && <span className="tabular-nums text-[10px]">({badge})</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Compact Interactive Demo Controls & Service Strip */}
+        <div className="border-t border-[#E2E8F0] bg-[#0F172A] text-slate-200">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1 text-[#6EE7B7]">
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                Blind-Vault Privacy Active
+                Blind Vault Active
               </span>
-              <span>
-                DB: <strong className="text-slate-200">{health?.storageBackend || '...'}</strong>
-              </span>
-              <span>
-                Media: <strong className="text-slate-200">{health?.mediaBackend || '...'}</strong>
-              </span>
-              <span>
-                Gemini:{' '}
-                <strong className={health?.gemini.textModel ? 'text-emerald-300' : 'text-amber-300'}>
+              <span className="text-slate-400">·</span>
+              <span className="text-slate-300">
+                Engine:{' '}
+                <strong className={health?.gemini.textModel ? 'text-[#6EE7B7]' : 'text-[#FCD34D]'}>
                   {health?.gemini.textModel
-                    ? `${health.gemini.textModel} (verified)`
-                    : 'Deterministic fallback (no API key)'}
+                    ? `${health.gemini.textModel} + Firestore`
+                    : `Fallback Mode (${health?.storageBackend || 'local'})`}
                 </strong>
               </span>
             </div>
-            <span>Items indexed: {items.length}</span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Demo Perspective Switcher"
+                className="inline-flex rounded-md border border-slate-700 bg-slate-950 p-0.5"
+              >
+                {(['OWNER', 'FINDER'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    aria-pressed={role === r}
+                    onClick={() => setRole(r)}
+                    className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
+                      role === r
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {r === 'OWNER' ? 'Owner View' : 'Finder View'}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={handleResetDemo}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-50"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                {health?.demoSandboxMode === false ? 'Reset Demo Items' : 'Reset Demo Sandbox'}
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      <nav
-        aria-label="Primary sections"
-        className="mx-auto mt-5 flex max-w-6xl flex-wrap gap-2 px-4"
-      >
-        {[
-          { id: 'matches' as const, label: `Matches & Recovery (${matches.length})`, icon: SearchCheck },
-          { id: 'report' as const, label: 'Report Lost / Found', icon: PlusCircle },
-          { id: 'agents' as const, label: `Agent Activity Center (${runs.length})`, icon: Activity },
-        ].map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={activeTab === id ? 'page' : undefined}
-            onClick={() => setActiveTab(id)}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition ${
-              activeTab === id
-                ? 'bg-sky-500 text-slate-950'
-                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            {label}
-          </button>
-        ))}
-      </nav>
-
       <main id="main-content" className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+        {loadError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-sm text-[#BE123C]"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="rounded-lg bg-[#BE123C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#9F1239]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {banner && (
           <div
             role="status"
             aria-live="polite"
-            className="flex items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-sm text-sky-200"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 text-sm text-[#1E40AF]"
           >
             <span>{banner}</span>
             <button
               type="button"
               onClick={() => setBanner(null)}
-              className="text-xs underline hover:text-white"
+              className="text-xs font-semibold underline hover:text-[#0F172A]"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Role Notifications Bar */}
-        {notifications.length > 0 && (
-          <section
-            aria-label={`${role} notifications`}
-            className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
-          >
-            <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Bell className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              {role === 'OWNER' ? 'Owner Notifications' : 'Finder Notifications'} ({unreadCount} unread)
-            </div>
-            <div className="grid gap-2 md:grid-cols-2">
-              {notifications.slice(0, 4).map((n) => (
-                <div
-                  key={n.id}
-                  className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                    n.read
-                      ? 'border-slate-800 bg-slate-950/50 text-slate-400'
-                      : 'border-sky-500/30 bg-sky-950/20 text-slate-200'
-                  }`}
-                >
-                  <div>
-                    <div className="font-semibold text-white">{n.title}</div>
-                    <p className="mt-0.5">{n.body}</p>
-                  </div>
-                  {!n.read && (
-                    <button
-                      type="button"
-                      onClick={() => markNotificationRead(n.id).then(loadAll)}
-                      className="shrink-0 text-[11px] text-sky-300 hover:underline"
-                    >
-                      Mark read
-                    </button>
-                  )}
+        {activeView === 'overview' && (
+          <section aria-labelledby="overview-heading" className="space-y-6">
+            {/* Value Proposition & Guided Demo Header */}
+            <div className="rounded-xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-2xl">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#4338CA]">
+                    PS 01 · Evidence-Driven Recovery
+                  </span>
+                  <h1 id="overview-heading" className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A]">
+                    Every lost item has a verified way back.
+                  </h1>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
+                    RETRACE AI connects lost and found campus reports across visual traits,
+                    descriptions, time, and campus location—then proves ownership privately through a
+                    Blind Verification Vault before issuing a Handover PIN.
+                  </p>
                 </div>
-              ))}
-            </div>
-          </section>
-        )}
 
-        {activeTab === 'report' && <ReportForm onSubmitted={handleReportSubmitted} />}
-
-        {activeTab === 'agents' && <AgentActivityCenter runs={runs} />}
-
-        {activeTab === 'matches' && (
-          <section aria-labelledby="matches-heading" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="matches-heading" className="text-xl font-semibold text-white">
-                  Explainable Match Candidates
-                </h2>
-                <p className="text-sm text-slate-300">
-                  Visual similarity never proves ownership. Verify private vault traits before handover.
-                </p>
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('report')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                  >
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    Start Guided Backpack Demo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('board')}
+                    className="rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]"
+                  >
+                    Browse Campus Board ({items.length})
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('report')}
-                className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400"
-              >
-                + Report Lost or Found Item
-              </button>
-            </div>
 
-            {loading ? (
-              <p className="py-10 text-center text-sm text-slate-400">Loading workspace...</p>
-            ) : matches.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 p-8 text-center">
-                <p className="text-sm text-slate-200">
-                  No active match pairs yet. Below are the currently indexed campus reports—submit
-                  the Lost Backpack report to see live evidence-driven matching against the target
-                  and decoy backpacks.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('report')}
-                  className="mt-4 rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-sky-400"
-                >
-                  Submit Lost Backpack to See Live Matching
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {matches.map((match) => (
-                  <MatchCard
-                    key={match.id}
-                    match={match}
-                    role={role}
-                    onOpenVerify={(m) => setVerifyTarget(m)}
-                    onRefresh={loadAll}
-                  />
+              {/* Live Metrics Strip */}
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#E2E8F0] pt-5 sm:grid-cols-4">
+                {[
+                  { label: 'Open Lost Reports', value: metrics.openLost, tone: 'text-[#B45309]' },
+                  { label: 'Open Found Reports', value: metrics.openFound, tone: 'text-[#047857]' },
+                  { label: 'Active Match Pairs', value: metrics.activeMatches, tone: 'text-[#1D4ED8]' },
+                  { label: 'Verified Recoveries', value: metrics.recovered, tone: 'text-[#0F172A]' },
+                ].map((k) => (
+                  <div
+                    key={k.label}
+                    className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-3"
+                  >
+                    <div className="text-xs font-medium text-[#475569]">{k.label}</div>
+                    <div className={`tabular-nums mt-1 text-2xl font-bold ${k.tone}`}>
+                      {k.value}
+                    </div>
+                  </div>
                 ))}
               </div>
-            )}
+            </div>
 
-            {/* Indexed Campus Board */}
-            {items.length > 0 && (
-              <div className="pt-4">
-                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-300">
-                  Indexed Campus Reports ({items.length}) — Public DTO View (Vault Concealed)
-                </h3>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {items.map((item) => (
-                    <article
-                      key={item.id}
-                      className="flex gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5"
-                    >
-                      {item.mediaUrl && (
-                        <img
-                          src={item.mediaUrl}
-                          alt={item.title}
-                          className="h-16 w-20 shrink-0 rounded-lg border border-slate-800 object-cover"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              item.type === 'LOST'
-                                ? 'bg-amber-500/15 text-amber-300'
-                                : 'bg-emerald-500/15 text-emerald-300'
-                            }`}
-                          >
-                            {item.type}
-                          </span>
-                          <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
-                            {item.status}
-                          </span>
-                          {item.isDemoSeed && (
-                            <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] text-indigo-300">
-                              Demo Seeded
-                            </span>
-                          )}
-                        </div>
-                        <h4 className="mt-1 truncate text-sm font-semibold text-white">
-                          {item.title}
-                        </h4>
-                        <p className="mt-0.5 line-clamp-1 text-xs text-slate-400">
-                          {CAMPUS_ZONE_MAP[item.campusZoneId]?.shortName || item.campusZoneId} ·{' '}
-                          {item.description}
-                        </p>
-                      </div>
-                    </article>
-                  ))}
+            {/* Active Investigations */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F172A]">
+                    Active Investigations ({matches.length})
+                  </h2>
+                  <p className="text-xs text-[#475569]">
+                    Viewing as{' '}
+                    <strong>{role === 'OWNER' ? 'Owner / Claimant' : 'Finder'}</strong>. Click
+                    Inspect Case Dossier for side-by-side fingerprints, spatial map, and agent trace.
+                  </p>
                 </div>
               </div>
-            )}
+
+              {loading ? (
+                <div className="space-y-3">
+                  {[1, 2].map((n) => (
+                    <div
+                      key={n}
+                      className="h-44 animate-pulse rounded-xl border border-[#E2E8F0] bg-white"
+                    />
+                  ))}
+                </div>
+              ) : matches.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center">
+                  <p className="text-sm font-semibold text-[#0F172A]">
+                    No match pairs analyzed yet — {items.length} campus report(s) are ready.
+                  </p>
+                  <p className="mt-1 text-xs text-[#475569]">
+                    Run the Guided Backpack Demo to compare a Lost JanSport backpack against the
+                    Science Block match and Sports Complex decoy in real time.
+                  </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('report')}
+                      className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                    >
+                      Report Lost Backpack &amp; Run Agents
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('board')}
+                      className="rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]"
+                    >
+                      Inspect Seeded Found Items
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {matches.map((match) => (
+                    <MatchCard
+                      key={match.id}
+                      match={match}
+                      role={role}
+                      onInspectCase={(m) => {
+                        setDrawerItem(null);
+                        setDrawerMatch(m);
+                      }}
+                      onOpenVerify={(m) => setVerifyTarget(m)}
+                      onRefresh={loadAll}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         )}
+
+        {activeView === 'board' && (
+          <CampusBoardView
+            items={items}
+            loading={loading}
+            onInspectItem={(item) => {
+              setDrawerMatch(null);
+              setDrawerItem(item);
+            }}
+            onReportClick={() => setActiveView('report')}
+          />
+        )}
+
+        {activeView === 'report' && <ReportForm onSubmitted={handleReportSubmitted} />}
+
+        {activeView === 'pipeline' && (
+          <AgentActivityCenter runs={runs} matches={matches} items={items} />
+        )}
       </main>
+
+      {(drawerMatch || drawerItem) && (
+        <CaseDetailDrawer
+          match={drawerMatch}
+          item={drawerItem}
+          runs={runs}
+          role={role}
+          onClose={() => {
+            setDrawerMatch(null);
+            setDrawerItem(null);
+          }}
+          onStartVerify={(m) => setVerifyTarget(m)}
+        />
+      )}
 
       {verifyTarget && (
         <VerificationModal
