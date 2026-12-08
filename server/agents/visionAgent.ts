@@ -135,6 +135,6 @@ export async function runVisionAgent(
     modelUsed: aiEmbed?.modelUsed ?? 'deterministic-fingerprint-fallback',
     summary: gemini.isConfigured()
       ? 'Gemini vision unavailable or timed out; used deterministic keyword/color extractor fallback.'
-      : 'GEMINI_API_KEY not set; used deterministic keyword/color extractor fallback.',
+      : 'Gemini API key not configured; used deterministic keyword/color extractor fallback.',
   };
 }

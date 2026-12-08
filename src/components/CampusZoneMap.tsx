@@ -11,9 +11,9 @@ interface CampusZoneMapProps {
 }
 
 function projectCoord(x: number, y: number): { leftPct: number; topPct: number; px: number; py: number } {
-  // Maps x in [2..7] and y in [0..6] onto a clean 460x220 schematic canvas
-  const px = 52 + ((x - 2) / 5) * 356;
-  const py = 180 - (y / 6) * 136;
+  // Maps x in [2..7] and y in [0..6] with generous side padding so edge labels never clip
+  const px = 72 + ((x - 2) / 5) * 316;
+  const py = 186 - (y / 6) * 144;
   return {
     px,
     py,
@@ -70,7 +70,8 @@ export const CampusZoneMap: React.FC<CampusZoneMapProps> = ({
         </div>
       </div>
 
-      <div className="relative h-52 w-full overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
+      <div className="overflow-x-auto rounded-lg border border-[#E2E8F0] bg-white">
+        <div className="relative h-56 min-w-[460px] w-full overflow-hidden">
         <svg
           viewBox="0 0 460 220"
           preserveAspectRatio="none"
@@ -164,6 +165,7 @@ export const CampusZoneMap: React.FC<CampusZoneMapProps> = ({
               </button>
             );
           })}
+        </div>
         </div>
       </div>
 

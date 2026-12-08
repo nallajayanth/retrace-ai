@@ -175,7 +175,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
         textModel: null,
         embeddingModel: null,
         availableCount: 0,
-        error: 'GEMINI_API_KEY is not configured',
+        error: 'Gemini API key is not configured',
       };
     }
 
