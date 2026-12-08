@@ -549,6 +549,10 @@ export function App() {
           existingClaim={verifyTarget.claim}
           onClose={() => setVerifyTarget(null)}
           onClaimUpdated={loadAll}
+          onSwitchToFinder={() => {
+            setRole('FINDER');
+            setVerifyTarget(null);
+          }}
         />
       )}
     </div>

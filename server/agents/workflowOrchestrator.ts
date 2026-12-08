@@ -235,7 +235,7 @@ export class WorkflowOrchestrator {
       const pairKey = `${pair.lostItem.id}::${pair.foundItem.id}`;
       if (existingPairKeys.has(pairKey)) continue;
       const match = scoreCandidateMatch(pair.lostItem, pair.foundItem, pair.evaluation);
-      if (match.overallScore >= 0.32) {
+      if (match.overallScore >= 0.48 && match.confidenceTier !== 'INSUFFICIENT_EVIDENCE') {
         existingPairKeys.add(pairKey);
         await this.store.saveMatch(match);
         scoredPairs.push({ match, lostItem: pair.lostItem, foundItem: pair.foundItem });
@@ -261,8 +261,8 @@ export class WorkflowOrchestrator {
         modelUsed: 'dynamic-modality-scorer-v1',
         latencyMs: Date.now() - mStart,
         summary: topMatch
-          ? `Ranked ${createdMatches.length} candidate(s). Top match score: ${Math.round(topMatch.overallScore * 100)}% (${topMatch.confidenceTier}, completeness ${Math.round(topMatch.evidenceCompleteness * 100)}%).`
-          : 'No candidate met the minimum 32% evidence threshold.',
+          ? `Ranked ${createdMatches.length} viable match(es) out of ${contextEvaluations.length} evaluated. Top match: ${Math.round(topMatch.overallScore * 100)}% (${topMatch.confidenceTier}).`
+          : `Filtered out all ${contextEvaluations.length} opposite report(s) — none met precision & trait-overlap threshold.`,
         details: {
           candidateCount: createdMatches.length,
           topScore: topMatch?.overallScore ?? null,

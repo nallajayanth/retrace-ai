@@ -105,6 +105,19 @@ function buildFallbackQuestions(
   };
 }
 
+const GRADE_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'near', 'from', 'that', 'this', 'inside', 'under',
+  'area', 'item', 'found', 'lost', 'left', 'floor', 'gate', 'desk', 'bench',
+]);
+
+function normalizeTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !GRADE_STOP_WORDS.has(w));
+}
+
 function deterministicGrade(
   questionsWithHints: Array<{
     id: string;
@@ -121,22 +134,9 @@ function deterministicGrade(
         feedback: 'Rejected due to suspicious instruction-like text.',
       };
     }
-    const answerTokens = new Set(
-      q.claimantAnswer
-        .toLowerCase()
-        .replace(/[^a-z0-9\s-]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 2),
-    );
-    const expectedTokens = Array.from(
-      new Set(
-        q.expectedDetail
-          .toLowerCase()
-          .replace(/[^a-z0-9\s-]/g, ' ')
-          .split(/\s+/)
-          .filter((w) => w.length >= 2),
-      ),
-    );
+    const answerLower = q.claimantAnswer.toLowerCase();
+    const answerTokens = new Set(normalizeTokens(q.claimantAnswer));
+    const expectedTokens = Array.from(new Set(normalizeTokens(q.expectedDetail)));
 
     if (answerTokens.size === 0 || expectedTokens.length === 0) {
       return {
@@ -146,7 +146,9 @@ function deterministicGrade(
       };
     }
 
-    const hits = expectedTokens.filter((t) => answerTokens.has(t)).length;
+    const hits = expectedTokens.filter(
+      (t) => answerTokens.has(t) || answerLower.includes(t),
+    ).length;
     const denominator = Math.max(1, Math.min(expectedTokens.length, 3));
     const ratio = hits / denominator;
     const score = Number(Math.min(1, ratio).toFixed(2));

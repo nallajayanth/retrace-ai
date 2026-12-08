@@ -434,15 +434,15 @@ describe('Controlled 10-Case Global Matching Accuracy Matrix (Cases A–J)', () 
       .field('privateNotes', 'Initials MK-99 inside pocket')
       .attach('image', pngA, { filename: 'target.png', contentType: 'image/png' });
 
-    // Candidate 2 (Weaker): Several km away, no brand, no photo, older
+    // Candidate 2 (Weaker): Several km away, no brand, no photo, plausible post-loss timing
     await request(app)
       .post('/api/items')
       .field('type', 'FOUND')
-      .field('title', 'Black Backpack')
+      .field('title', 'Black Canvas Backpack')
       .field('category', 'Backpacks & Bags')
-      .field('description', 'Plain black backpack found near transit stop.')
+      .field('description', 'Plain black canvas backpack with zipper pocket found near transit stop.')
       .field('location', JSON.stringify(BLR_IND))
-      .field('occurredAt', new Date(now - 24 * 3600_000).toISOString());
+      .field('occurredAt', new Date(now - 2 * 3600_000).toISOString());
 
     const lostRes = await request(app)
       .post('/api/items')
@@ -508,5 +508,32 @@ describe('Controlled 10-Case Global Matching Accuracy Matrix (Cases A–J)', () 
       expect(json).not.toContain('MK-99');
       expect(json).not.toContain(pin);
     }
+  });
+
+  it('Case K: Same-city + same-time unrelated items with zero shared visual traits stay capped and unpersisted', async () => {
+    const { match, persistedMatches } = await runPair({
+      lost: {
+        title: 'Silver Steel Thermos Flask',
+        category: 'Other Everyday Items',
+        description: 'Brushed silver stainless insulated flask left near entrance.',
+        location: BLR_MG,
+        hoursAgo: 2,
+      },
+      found: {
+        title: 'Blue Cotton Beach Towel',
+        category: 'Other Everyday Items',
+        description: 'Striped blue cotton towel folded on bench.',
+        location: BLR_MG,
+        hoursAgo: 1,
+      },
+    });
+    expect(match.overallScore).toBeLessThanOrEqual(0.28);
+    expect(match.confidenceTier).toBe('INSUFFICIENT_EVIDENCE');
+    expect(
+      match.conflictingEvidence.some((n) =>
+        n.includes('Insufficient shared visual or descriptive item traits'),
+      ),
+    ).toBe(true);
+    expect(persistedMatches).toHaveLength(0);
   });
 });

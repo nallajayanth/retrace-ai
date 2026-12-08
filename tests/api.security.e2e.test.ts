@@ -98,14 +98,14 @@ describe('API Integration, Security, State-Machine & Full E2E Demo Scenario', ()
       });
 
     expect(lostRes.status).toBe(201);
-    expect(lostRes.body.matches.length).toBe(2);
+    expect(lostRes.body.matches.length).toBe(1);
     expect(lostRes.body.matches[0].foundItem.title).toContain('JanSport');
-    expect(lostRes.body.matches[1].foundItem.title).toContain('Nike');
-    expect(lostRes.body.matches[0].overallScore).toBeGreaterThan(
-      lostRes.body.matches[1].overallScore,
-    );
+    expect(
+      lostRes.body.matches.some((m: { foundItem?: { title?: string } }) =>
+        m.foundItem?.title?.includes('Nike'),
+      ),
+    ).toBe(false);
     expect(lostRes.body.matches[0].supportingEvidence.length).toBeGreaterThan(0);
-    expect(lostRes.body.matches[1].conflictingEvidence.length).toBeGreaterThan(0);
 
     const targetMatchId = lostRes.body.matches[0].id;
     const singleMatch = await request(app).get(`/api/matches/${targetMatchId}`);

@@ -171,10 +171,10 @@ export function scoreCandidateMatch(
   }
 
   const attrParts: Array<{ score: number; weight: number }> = [
-    { score: featureOverlap.score, weight: 0.45 },
+    { score: featureOverlap.score, weight: 0.42 },
   ];
   if (hasBothColors) attrParts.push({ score: colorOverlap.score, weight: 0.25 });
-  if (brandScore !== null) attrParts.push({ score: brandScore, weight: 0.2 });
+  if (brandScore !== null) attrParts.push({ score: brandScore, weight: 0.23 });
   if (materialScore !== null) attrParts.push({ score: materialScore, weight: 0.1 });
 
   const attrWeightSum = attrParts.reduce((acc, p) => acc + p.weight, 0) || 1;
@@ -201,10 +201,22 @@ export function scoreCandidateMatch(
     contextEval.locationScore * weightsUsed.locationProximity +
     contextEval.temporalScore * weightsUsed.temporalPlausibility;
 
+  // Strong conflict penalties prevent unrelated items or wrong brands from cluttering investigations
   const conflictCount =
     (brandConflict ? 1 : 0) + (colorConflict ? 1 : 0) + (materialConflict ? 1 : 0);
-  if (conflictCount > 0) {
-    overallScore = Math.max(0, overallScore - conflictCount * 0.1);
+  if (brandConflict) {
+    overallScore = Math.max(0, overallScore - 0.22);
+    overallScore = Math.min(overallScore, 0.42);
+  } else if (conflictCount > 0) {
+    overallScore = Math.max(0, overallScore - conflictCount * 0.12);
+  }
+
+  // Require real item similarity: proximity + timing alone cannot create false matches
+  const hasMeaningfulTraitOrVisualMatch =
+    attributeMatch >= 0.12 || (rawEmbeddingSim !== null && rawEmbeddingSim >= 0.6);
+  if (!hasMeaningfulTraitOrVisualMatch) {
+    overallScore = Math.min(overallScore, 0.28);
+    conflictingEvidence.push('Insufficient shared visual or descriptive item traits.');
   }
 
   if (rawEmbeddingSim !== null && rawEmbeddingSim >= 0.72) {
@@ -234,9 +246,21 @@ export function scoreCandidateMatch(
   completeness = Math.min(1, Number(completeness.toFixed(2)));
 
   let confidenceTier: ConfidenceTier = 'INSUFFICIENT_EVIDENCE';
-  if (!contextEval.hardContradiction && overallScore >= 0.72 && completeness >= 0.6) {
+  if (
+    !contextEval.hardContradiction &&
+    !brandConflict &&
+    hasMeaningfulTraitOrVisualMatch &&
+    overallScore >= 0.72 &&
+    completeness >= 0.6
+  ) {
     confidenceTier = 'HIGH_EVIDENCE';
-  } else if (!contextEval.hardContradiction && overallScore >= 0.5 && completeness >= 0.45) {
+  } else if (
+    !contextEval.hardContradiction &&
+    !brandConflict &&
+    hasMeaningfulTraitOrVisualMatch &&
+    overallScore >= 0.5 &&
+    completeness >= 0.45
+  ) {
     confidenceTier = 'MODERATE_EVIDENCE';
   }
 
