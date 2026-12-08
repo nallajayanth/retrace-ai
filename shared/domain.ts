@@ -118,9 +118,14 @@ export const CreateItemInputSchema = z.object({
     message: 'Select a valid campus zone',
   }),
   locationDetail: z.string().trim().max(160).optional().default(''),
-  occurredAt: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
-    message: 'Provide a valid ISO date/time',
-  }),
+  occurredAt: z
+    .string()
+    .refine((val) => !Number.isNaN(Date.parse(val)), {
+      message: 'Provide a valid ISO date/time',
+    })
+    .refine((val) => Date.parse(val) <= Date.now() + 24 * 60 * 60 * 1000, {
+      message: 'Date/time cannot be more than 24 hours in the future',
+    }),
   reporterAlias: z.string().trim().min(2).max(40).optional().default('Campus Member'),
   privateNotes: z.string().trim().max(600).optional().default(''),
 });

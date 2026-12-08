@@ -11,7 +11,7 @@ const gemini = new LiveGeminiAdapter(config);
 
 const { app } = createApp({ config, store, mediaStorage, gemini });
 
-app.listen(config.port, () => {
+app.listen(config.port, '0.0.0.0', () => {
   console.log(
     `[RETRACE AI] listening on port ${config.port} (storage=${store.backendName}, media=${mediaStorage.backendName}, geminiConfigured=${gemini.isConfigured()})`,
   );

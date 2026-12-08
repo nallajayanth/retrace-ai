@@ -109,7 +109,7 @@ export function createApp(deps: AppDependencies) {
         gemini.getVerifiedModels(),
       ]);
 
-      res.json({
+      res.status(dbOk ? 200 : 503).json({
         status: dbOk ? 'ok' : 'degraded',
         service: 'retrace-ai',
         storageBackend: store.backendName,
@@ -180,6 +180,9 @@ export function createApp(deps: AppDependencies) {
       res.setHeader('Content-Type', asset.mimeType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600');
+      if (asset.mimeType === 'image/svg+xml') {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
       res.send(asset.buffer);
     } catch (err) {
       next(err);
@@ -213,6 +216,32 @@ export function createApp(deps: AppDependencies) {
     }
   });
 
+  app.get('/api/matches/:id', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const role = req.query.role === 'FINDER' ? 'FINDER' : 'OWNER';
+      const match = await store.getMatch(String(req.params.id));
+      if (!match) {
+        res.status(404).json({ error: 'Match not found' });
+        return;
+      }
+      const [lostItem, foundItem, claim] = await Promise.all([
+        store.getItem(match.lostItemId),
+        store.getItem(match.foundItemId),
+        store.getClaimByMatchId(match.id),
+      ]);
+      res.json({
+        match: {
+          ...match,
+          lostItem: lostItem ? toPublicItemDTO(lostItem) : undefined,
+          foundItem: foundItem ? toPublicItemDTO(foundItem) : undefined,
+          claim: claim ? toPublicClaimDTO(claim, role) : null,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post(
     '/api/matches/:id/claim/start',
     claimLimiter,
@@ -231,6 +260,14 @@ export function createApp(deps: AppDependencies) {
       } catch (err) {
         if (err instanceof Error && err.message.includes('not found')) {
           res.status(404).json({ error: err.message });
+          return;
+        }
+        if (err instanceof Error && err.message.includes('Maximum verification attempts')) {
+          res.status(429).json({ error: err.message });
+          return;
+        }
+        if (err instanceof Error && err.message.includes('closed')) {
+          res.status(409).json({ error: err.message });
           return;
         }
         next(err);
@@ -261,7 +298,12 @@ export function createApp(deps: AppDependencies) {
           res.status(429).json({ error: err.message });
           return;
         }
-        if (err instanceof Error && err.message.includes('not been started')) {
+        if (
+          err instanceof Error &&
+          (err.message.includes('not been started') ||
+            err.message.includes('awaiting Finder review') ||
+            err.message.includes('closed'))
+        ) {
           res.status(400).json({ error: err.message });
           return;
         }
@@ -289,6 +331,10 @@ export function createApp(deps: AppDependencies) {
           res.status(404).json({ error: err.message });
           return;
         }
+        if (err instanceof Error && err.message.includes('not awaiting finder review')) {
+          res.status(409).json({ error: err.message });
+          return;
+        }
         next(err);
       }
     },
@@ -310,12 +356,20 @@ export function createApp(deps: AppDependencies) {
         );
         res.json({ claim: toPublicClaimDTO(claim, 'FINDER') });
       } catch (err) {
-        if (err instanceof Error && err.message.includes('Invalid handover PIN')) {
+        if (err instanceof Error && err.message.includes('not found')) {
+          res.status(404).json({ error: err.message });
+          return;
+        }
+        if (
+          err instanceof Error &&
+          (err.message.includes('Invalid handover PIN') ||
+            err.message.includes('must be verified'))
+        ) {
           res.status(400).json({ error: err.message });
           return;
         }
-        if (err instanceof Error && err.message.includes('must be verified')) {
-          res.status(400).json({ error: err.message });
+        if (err instanceof Error && err.message.includes('already been confirmed')) {
+          res.status(409).json({ error: err.message });
           return;
         }
         next(err);

@@ -48,32 +48,48 @@ function buildFallbackQuestions(
   questions: VerificationQuestionPublic[];
   expectedRubricHints: Array<{ questionId: string; expectedDetail: string }>;
 } {
-  const traits = [
-    ...(vault?.concealedTraits || []),
-    ...(vault?.finderPrivateNotes ? [vault.finderPrivateNotes] : []),
-  ].filter(Boolean);
+  const splitVaultNotes = (vault?.finderPrivateNotes || '')
+    .split(/[;\n.]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
 
-  const q1Expected = traits[0] || foundItem.visualFingerprint.brandOrText || foundItem.title;
-  const q2Expected = traits[1] || foundItem.locationDetail || foundItem.campusZoneId;
-  const q3Expected =
-    traits[2] ||
-    foundItem.visualFingerprint.distinctiveFeatures.join(', ') ||
-    foundItem.description;
+  const traits = Array.from(
+    new Set([...(vault?.concealedTraits || []), ...splitVaultNotes]),
+  ).filter(Boolean);
+
+  const q1Expected =
+    traits[0] || foundItem.visualFingerprint.brandOrText || foundItem.title;
+
+  const hasSecondConcealedTrait = Boolean(traits[1]);
+  const q2Prompt = hasSecondConcealedTrait
+    ? 'Mention any additional hidden mark, initials, engraving, sticker, or secondary item detail.'
+    : 'What brand, color, or material best identifies this item?';
+  const q2Expected = hasSecondConcealedTrait
+    ? traits[1]
+    : [
+        foundItem.visualFingerprint.brandOrText,
+        ...foundItem.visualFingerprint.primaryColors,
+        foundItem.visualFingerprint.materialOrTexture,
+      ]
+        .filter(Boolean)
+        .join(' ') || foundItem.title;
+
+  const q3Expected = foundItem.locationDetail || foundItem.campusZoneId;
 
   const questions: VerificationQuestionPublic[] = [
     {
       id: 'q-1',
-      prompt: 'Describe a specific personal item, charger, tag, or hidden detail inside or attached to this item.',
+      prompt: 'Describe a specific personal item, accessory, or hidden detail inside or attached to this item.',
       traitType: 'CONCEALED_DETAIL',
     },
     {
       id: 'q-2',
-      prompt: 'Name any specific sticker, engraving, label, or distinctive mark on the item.',
+      prompt: q2Prompt,
       traitType: 'VISUAL_SUBTLE',
     },
     {
       id: 'q-3',
-      prompt: 'Approximately where in the building/area and at what time did you last have it?',
+      prompt: 'Where specifically in the campus area (floor, room, or spot) did you last have it?',
       traitType: 'CONTEXTUAL',
     },
   ];
@@ -109,13 +125,17 @@ function deterministicGrade(
         .toLowerCase()
         .replace(/[^a-z0-9\s-]/g, ' ')
         .split(/\s+/)
-        .filter((w) => w.length >= 3),
+        .filter((w) => w.length >= 2),
     );
-    const expectedTokens = q.expectedDetail
-      .toLowerCase()
-      .replace(/[^a-z0-9\s-]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 3);
+    const expectedTokens = Array.from(
+      new Set(
+        q.expectedDetail
+          .toLowerCase()
+          .replace(/[^a-z0-9\s-]/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length >= 2),
+      ),
+    );
 
     if (answerTokens.size === 0 || expectedTokens.length === 0) {
       return {
@@ -126,7 +146,8 @@ function deterministicGrade(
     }
 
     const hits = expectedTokens.filter((t) => answerTokens.has(t)).length;
-    const ratio = hits / Math.min(expectedTokens.length, 4);
+    const denominator = Math.max(1, Math.min(expectedTokens.length, 3));
+    const ratio = hits / denominator;
     const score = Number(Math.min(1, ratio).toFixed(2));
     return {
       questionId: q.id,

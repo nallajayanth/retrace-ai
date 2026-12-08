@@ -155,12 +155,14 @@ export function scoreCandidateMatch(
   }
 
   // 4. Evidence Completeness (honest uncertainty reporting)
-  let completeness = 0.35; // baseline text + category
-  if (bothHaveImages) completeness += 0.35;
+  let completeness = 0.25; // baseline text + category
+  completeness += 0.15; // campus zone + timestamp always validated
+  if (bothHaveImages) completeness += 0.3;
   else if (lostItem.hasImage || foundItem.hasImage) completeness += 0.15;
   if (lostBrand || foundBrand) completeness += 0.1;
   if (lostItem.locationDetail && foundItem.locationDetail) completeness += 0.1;
-  if (rawEmbeddingSim !== null) completeness += 0.1;
+  else if (lostItem.locationDetail || foundItem.locationDetail) completeness += 0.05;
+  if (rawEmbeddingSim !== null && bothHaveImages) completeness += 0.1;
   completeness = Math.min(1, Number(completeness.toFixed(2)));
 
   let confidenceTier: ConfidenceTier = 'INSUFFICIENT_EVIDENCE';

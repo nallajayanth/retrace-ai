@@ -344,6 +344,11 @@ export class LocalDataStore implements DataStore {
     for (const [nId, notif] of Object.entries(this.data.notifications)) {
       if (demoItemIds.has(notif.itemId)) delete this.data.notifications[nId];
     }
+    for (const [rId, run] of Object.entries(this.data.agent_runs)) {
+      if ((run.itemId && demoItemIds.has(run.itemId)) || (run.matchId && demoMatchIds.has(run.matchId))) {
+        delete this.data.agent_runs[rId];
+      }
+    }
     await this.persist();
   }
 
@@ -509,6 +514,14 @@ export class FirestoreDataStore implements DataStore {
     for (const nDoc of notifSnap.docs) {
       const n = nDoc.data() as NotificationDTO;
       if (demoIds.has(n.itemId)) batch.delete(nDoc.ref);
+    }
+
+    const runsSnap = await this.db.collection('agent_runs').get();
+    for (const rDoc of runsSnap.docs) {
+      const r = rDoc.data() as AgentRunDTO;
+      if ((r.itemId && demoIds.has(r.itemId)) || (r.matchId && demoMatchIds.has(r.matchId))) {
+        batch.delete(rDoc.ref);
+      }
     }
 
     await batch.commit();

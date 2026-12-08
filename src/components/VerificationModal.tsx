@@ -34,7 +34,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
   }, [onClose]);
 
   useEffect(() => {
-    if (!claim || claim.verdict === 'REJECTED') {
+    if (!claim) {
       setLoading(true);
       startClaim(matchId, 'Owner Claimant')
         .then((started) => {
@@ -48,7 +48,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
         .catch((err) => setError(err instanceof Error ? err.message : 'Unable to start claim'))
         .finally(() => setLoading(false));
     }
-  }, [matchId]);
+  }, [matchId, claim]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,8 +168,20 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
               </div>
 
               {claim.verdict === 'REJECTED' && claim.verdictRationale && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
-                  {claim.verdictRationale}
+                <div className="space-y-2 rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+                  <p>{claim.verdictRationale}</p>
+                  {claim.perQuestionScores.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {claim.perQuestionScores.map((s, idx) => (
+                        <span
+                          key={s.questionId}
+                          className="rounded bg-slate-950/70 px-2 py-0.5 font-mono text-[11px]"
+                        >
+                          Q{idx + 1}: {s.status}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

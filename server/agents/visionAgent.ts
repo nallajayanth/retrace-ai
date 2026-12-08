@@ -29,10 +29,10 @@ function fallbackExtractFingerprint(params: {
     .split(/\s+/)
     .filter((w) => w.length >= 3);
 
-  const concealedTraits: string[] = [];
-  if (params.privateNotes?.trim()) {
-    concealedTraits.push(params.privateNotes.trim());
-  }
+  const concealedTraits = (params.privateNotes || '')
+    .split(/[;\n.]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
 
   return {
     fingerprint: {

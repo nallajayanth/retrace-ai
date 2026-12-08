@@ -27,11 +27,32 @@ import {
 import { runVisionAgent } from './visionAgent.js';
 
 export class WorkflowOrchestrator {
+  private readonly locks = new Map<string, Promise<void>>();
+
   constructor(
     private readonly store: DataStore,
     private readonly mediaStorage: MediaStorage,
     private readonly gemini: GeminiAdapter,
   ) {}
+
+  private async withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => next);
+    this.locks.set(key, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.locks.get(key) === tail) {
+        this.locks.delete(key);
+      }
+    }
+  }
 
   private async logRun(params: {
     correlationId: string;
@@ -271,253 +292,281 @@ export class WorkflowOrchestrator {
   }
 
   async startClaim(matchId: string, claimantAlias = 'Claimant'): Promise<StoredClaimRecord> {
-    const match = await this.store.getMatch(matchId);
-    if (!match) {
-      throw new Error('Match not found');
-    }
-    const existing = await this.store.getClaimByMatchId(matchId);
-    if (existing && existing.verdict !== 'REJECTED') {
-      return existing;
-    }
+    return this.withLock(`match:${matchId}`, async () => {
+      const match = await this.store.getMatch(matchId);
+      if (!match) {
+        throw new Error('Match not found');
+      }
+      if (match.status === 'RECOVERED' || match.status === 'DISMISSED') {
+        throw new Error('Match is closed and can no longer be claimed');
+      }
 
-    const lostItem = await this.store.getItem(match.lostItemId);
-    const foundItem = await this.store.getItem(match.foundItemId);
-    if (!lostItem || !foundItem) {
-      throw new Error('Linked items missing');
-    }
-    const vault = await this.store.getVault(foundItem.id);
+      const existing = await this.store.getClaimByMatchId(matchId);
+      if (existing) {
+        if (existing.attemptCount >= existing.maxAttempts && existing.verdict === 'REJECTED') {
+          throw new Error('Maximum verification attempts (2) reached for this match');
+        }
+        return existing;
+      }
 
-    const correlationId = `claim-${crypto.randomUUID().slice(0, 8)}`;
-    const qStart = Date.now();
-    const pkg = await runVerificationQuestionGenerator(this.gemini, {
-      foundItem: toPublicItemDTO(foundItem),
-      lostItem: toPublicItemDTO(lostItem),
-      vault,
+      const lostItem = await this.store.getItem(match.lostItemId);
+      const foundItem = await this.store.getItem(match.foundItemId);
+      if (!lostItem || !foundItem) {
+        throw new Error('Linked items missing');
+      }
+      const vault = await this.store.getVault(foundItem.id);
+
+      const correlationId = `claim-${crypto.randomUUID().slice(0, 8)}`;
+      const qStart = Date.now();
+      const pkg = await runVerificationQuestionGenerator(this.gemini, {
+        foundItem: toPublicItemDTO(foundItem),
+        lostItem: toPublicItemDTO(lostItem),
+        vault,
+      });
+
+      await this.logRun({
+        correlationId,
+        itemId: foundItem.id,
+        matchId,
+        agentName: 'VerificationAgent',
+        decision: 'QUESTIONS_GENERATED',
+        mode: pkg.mode,
+        modelUsed: pkg.modelUsed,
+        latencyMs: Date.now() - qStart,
+        summary: pkg.summary,
+      });
+
+      const now = new Date().toISOString();
+      const claim: StoredClaimRecord = {
+        id: `claim-${crypto.randomUUID().slice(0, 8)}`,
+        matchId,
+        claimantAlias,
+        attemptCount: 0,
+        maxAttempts: 2,
+        questions: pkg.questions,
+        expectedRubricHints: pkg.expectedRubricHints,
+        responses: [],
+        perQuestionScores: [],
+        verdict: 'PENDING',
+        verdictScore: null,
+        verdictRationale: null,
+        handoverPin: null,
+        handoverDesk: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      await this.store.saveClaim(claim);
+      await this.store.updateMatchStatus(matchId, 'CLAIM_ACTIVE');
+      return claim;
     });
-
-    await this.logRun({
-      correlationId,
-      itemId: foundItem.id,
-      matchId,
-      agentName: 'VerificationAgent',
-      decision: 'QUESTIONS_GENERATED',
-      mode: pkg.mode,
-      modelUsed: pkg.modelUsed,
-      latencyMs: Date.now() - qStart,
-      summary: pkg.summary,
-    });
-
-    const now = new Date().toISOString();
-    const claim: StoredClaimRecord = {
-      id: existing?.id || `claim-${crypto.randomUUID().slice(0, 8)}`,
-      matchId,
-      claimantAlias,
-      attemptCount: existing?.attemptCount ?? 0,
-      maxAttempts: 2,
-      questions: pkg.questions,
-      expectedRubricHints: pkg.expectedRubricHints,
-      responses: [],
-      perQuestionScores: [],
-      verdict: 'PENDING',
-      verdictScore: null,
-      verdictRationale: null,
-      handoverPin: null,
-      handoverDesk: null,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    };
-
-    await this.store.saveClaim(claim);
-    await this.store.updateMatchStatus(matchId, 'CLAIM_ACTIVE');
-    return claim;
   }
 
   async submitClaimAnswers(
     matchId: string,
     responses: Array<{ questionId: string; answer: string }>,
   ): Promise<StoredClaimRecord> {
-    const claim = await this.store.getClaimByMatchId(matchId);
-    if (!claim) throw new Error('Claim has not been started');
-    if (claim.verdict === 'AUTO_VERIFIED' || claim.verdict === 'RECOVERED') {
-      return claim;
-    }
-    if (claim.attemptCount >= claim.maxAttempts) {
-      throw new Error('Maximum verification attempts (2) reached for this match');
-    }
+    return this.withLock(`match:${matchId}`, async () => {
+      const claim = await this.store.getClaimByMatchId(matchId);
+      if (!claim) throw new Error('Claim has not been started');
+      if (claim.verdict === 'AUTO_VERIFIED' || claim.verdict === 'RECOVERED') {
+        return claim;
+      }
+      if (claim.verdict === 'PENDING_FINDER_REVIEW') {
+        throw new Error('Claim is already awaiting Finder review');
+      }
+      if (claim.attemptCount >= claim.maxAttempts) {
+        throw new Error('Maximum verification attempts (2) reached for this match');
+      }
 
-    const match = await this.store.getMatch(matchId);
-    if (!match) throw new Error('Match not found');
-    const foundItem = await this.store.getItem(match.foundItemId);
-    const lostItem = await this.store.getItem(match.lostItemId);
-    if (!foundItem || !lostItem) throw new Error('Linked items missing');
-    const vault = await this.store.getVault(foundItem.id);
+      const match = await this.store.getMatch(matchId);
+      if (!match) throw new Error('Match not found');
+      if (match.status === 'RECOVERED' || match.status === 'DISMISSED') {
+        throw new Error('Match is closed and can no longer be claimed');
+      }
+      const foundItem = await this.store.getItem(match.foundItemId);
+      const lostItem = await this.store.getItem(match.lostItemId);
+      if (!foundItem || !lostItem) throw new Error('Linked items missing');
+      const vault = await this.store.getVault(foundItem.id);
 
-    const responseMap = new Map(responses.map((r) => [r.questionId, r.answer.trim()]));
-    const questionsWithHints = claim.questions.map((q) => {
-      const hint = claim.expectedRubricHints.find((h) => h.questionId === q.id);
-      return {
-        id: q.id,
-        prompt: q.prompt,
-        expectedDetail: hint?.expectedDetail || '',
-        claimantAnswer: responseMap.get(q.id) || '',
-      };
-    });
+      const responseMap = new Map(responses.map((r) => [r.questionId, r.answer.trim()]));
+      const questionsWithHints = claim.questions.map((q) => {
+        const hint = claim.expectedRubricHints.find((h) => h.questionId === q.id);
+        return {
+          id: q.id,
+          prompt: q.prompt,
+          expectedDetail: hint?.expectedDetail || '',
+          claimantAnswer: responseMap.get(q.id) || '',
+        };
+      });
 
-    const correlationId = `verify-${crypto.randomUUID().slice(0, 8)}`;
-    const gStart = Date.now();
-    const outcome = await runVerificationGrader(this.gemini, {
-      foundItem: toPublicItemDTO(foundItem),
-      vault,
-      questionsWithHints,
-    });
+      const correlationId = `verify-${crypto.randomUUID().slice(0, 8)}`;
+      const gStart = Date.now();
+      const outcome = await runVerificationGrader(this.gemini, {
+        foundItem: toPublicItemDTO(foundItem),
+        vault,
+        questionsWithHints,
+      });
 
-    await this.logRun({
-      correlationId,
-      itemId: foundItem.id,
-      matchId,
-      agentName: 'VerificationAgent',
-      decision: `VERDICT_${outcome.verdict}`,
-      mode: outcome.mode,
-      modelUsed: outcome.modelUsed,
-      latencyMs: Date.now() - gStart,
-      summary: `${outcome.verdictRationale} (Rubric score: ${Math.round(outcome.verdictScore * 100)}%).`,
-      details: {
-        verdictScore: outcome.verdictScore,
-        injectionDetected: outcome.injectionDetected,
-      },
-    });
-
-    const updatedClaim: StoredClaimRecord = {
-      ...claim,
-      attemptCount: claim.attemptCount + 1,
-      responses,
-      perQuestionScores: outcome.perQuestionScores,
-      verdict: outcome.verdict,
-      verdictScore: outcome.verdictScore,
-      verdictRationale: outcome.verdictRationale,
-      updatedAt: new Date().toISOString(),
-    };
-
-    if (outcome.verdict === 'AUTO_VERIFIED') {
-      const withPin = await issueHandoverAndNotify(this.store, updatedClaim, foundItem, lostItem);
       await this.logRun({
         correlationId,
         itemId: foundItem.id,
         matchId,
-        agentName: 'RecoveryCoordinator',
-        decision: 'HANDOVER_PIN_ISSUED',
-        mode: 'DETERMINISTIC',
-        modelUsed: 'recovery-state-machine-v1',
-        latencyMs: 2,
-        summary: `Issued handover PIN and assigned meetup desk: ${withPin.handoverDesk}.`,
+        agentName: 'VerificationAgent',
+        decision: `VERDICT_${outcome.verdict}`,
+        mode: outcome.mode,
+        modelUsed: outcome.modelUsed,
+        latencyMs: Date.now() - gStart,
+        summary: `${outcome.verdictRationale} (Rubric score: ${Math.round(outcome.verdictScore * 100)}%).`,
+        details: {
+          verdictScore: outcome.verdictScore,
+          injectionDetected: outcome.injectionDetected,
+        },
       });
-      return withPin;
-    }
 
-    await this.store.saveClaim(updatedClaim);
-    await this.store.updateMatchStatus(
-      matchId,
-      outcome.verdict === 'PENDING_FINDER_REVIEW' ? 'PENDING_FINDER_REVIEW' : 'CANDIDATE',
-    );
-    return updatedClaim;
+      const updatedClaim: StoredClaimRecord = {
+        ...claim,
+        attemptCount: claim.attemptCount + 1,
+        responses,
+        perQuestionScores: outcome.perQuestionScores,
+        verdict: outcome.verdict,
+        verdictScore: outcome.verdictScore,
+        verdictRationale: outcome.verdictRationale,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (outcome.verdict === 'AUTO_VERIFIED') {
+        const withPin = await issueHandoverAndNotify(this.store, updatedClaim, foundItem, lostItem);
+        await this.logRun({
+          correlationId,
+          itemId: foundItem.id,
+          matchId,
+          agentName: 'RecoveryCoordinator',
+          decision: 'HANDOVER_PIN_ISSUED',
+          mode: 'DETERMINISTIC',
+          modelUsed: 'recovery-state-machine-v1',
+          latencyMs: 2,
+          summary: `Issued handover PIN and assigned meetup desk: ${withPin.handoverDesk}.`,
+        });
+        return withPin;
+      }
+
+      await this.store.saveClaim(updatedClaim);
+      await this.store.updateMatchStatus(
+        matchId,
+        outcome.verdict === 'PENDING_FINDER_REVIEW' ? 'PENDING_FINDER_REVIEW' : 'CANDIDATE',
+      );
+      return updatedClaim;
+    });
   }
 
   async finderReviewDecision(claimId: string, approve: boolean): Promise<StoredClaimRecord> {
-    const claim = await this.store.getClaim(claimId);
-    if (!claim) throw new Error('Claim not found');
-    const match = await this.store.getMatch(claim.matchId);
-    if (!match) throw new Error('Match not found');
-    const foundItem = await this.store.getItem(match.foundItemId);
-    const lostItem = await this.store.getItem(match.lostItemId);
-    if (!foundItem || !lostItem) throw new Error('Items not found');
+    return this.withLock(`claim:${claimId}`, async () => {
+      const claim = await this.store.getClaim(claimId);
+      if (!claim) throw new Error('Claim not found');
+      if (claim.verdict !== 'PENDING_FINDER_REVIEW') {
+        throw new Error('Claim is not awaiting finder review');
+      }
 
-    const correlationId = `review-${crypto.randomUUID().slice(0, 8)}`;
+      const match = await this.store.getMatch(claim.matchId);
+      if (!match) throw new Error('Match not found');
+      const foundItem = await this.store.getItem(match.foundItemId);
+      const lostItem = await this.store.getItem(match.lostItemId);
+      if (!foundItem || !lostItem) throw new Error('Items not found');
 
-    if (approve) {
-      const updated = await issueHandoverAndNotify(this.store, claim, foundItem, lostItem);
+      const correlationId = `review-${crypto.randomUUID().slice(0, 8)}`;
+
+      if (approve) {
+        const updated = await issueHandoverAndNotify(this.store, claim, foundItem, lostItem);
+        await this.logRun({
+          correlationId,
+          itemId: foundItem.id,
+          matchId: match.id,
+          agentName: 'RecoveryCoordinator',
+          decision: 'FINDER_APPROVED_HANDOVER_READY',
+          mode: 'DETERMINISTIC',
+          modelUsed: 'recovery-state-machine-v1',
+          latencyMs: 2,
+          summary: `Finder approved review; handover PIN issued for ${updated.handoverDesk}.`,
+        });
+        return updated;
+      }
+
+      const rejected: StoredClaimRecord = {
+        ...claim,
+        verdict: 'REJECTED',
+        verdictRationale: 'Rejected during Finder verification review.',
+        updatedAt: new Date().toISOString(),
+      };
+      await this.store.saveClaim(rejected);
+      await this.store.updateMatchStatus(match.id, 'DISMISSED');
       await this.logRun({
         correlationId,
         itemId: foundItem.id,
         matchId: match.id,
         agentName: 'RecoveryCoordinator',
-        decision: 'FINDER_APPROVED_HANDOVER_READY',
+        decision: 'FINDER_REJECTED_CLAIM',
         mode: 'DETERMINISTIC',
         modelUsed: 'recovery-state-machine-v1',
         latencyMs: 2,
-        summary: `Finder approved review; handover PIN issued for ${updated.handoverDesk}.`,
+        summary: 'Finder rejected claim after reviewing rubric pass/fail summary.',
       });
-      return updated;
-    }
-
-    const rejected: StoredClaimRecord = {
-      ...claim,
-      verdict: 'REJECTED',
-      verdictRationale: 'Rejected during Finder verification review.',
-      updatedAt: new Date().toISOString(),
-    };
-    await this.store.saveClaim(rejected);
-    await this.store.updateMatchStatus(match.id, 'DISMISSED');
-    await this.logRun({
-      correlationId,
-      itemId: foundItem.id,
-      matchId: match.id,
-      agentName: 'RecoveryCoordinator',
-      decision: 'FINDER_REJECTED_CLAIM',
-      mode: 'DETERMINISTIC',
-      modelUsed: 'recovery-state-machine-v1',
-      latencyMs: 2,
-      summary: 'Finder rejected claim after reviewing rubric pass/fail summary.',
+      return rejected;
     });
-    return rejected;
   }
 
   async confirmHandover(claimId: string, pinInput: string): Promise<StoredClaimRecord> {
-    const claim = await this.store.getClaim(claimId);
-    if (!claim) throw new Error('Claim not found');
-    if (claim.verdict !== 'AUTO_VERIFIED') {
-      throw new Error('Claim must be verified before confirming handover');
-    }
-    if (!claim.handoverPin || claim.handoverPin !== pinInput.trim().toUpperCase()) {
-      throw new Error('Invalid handover PIN');
-    }
+    return this.withLock(`claim:${claimId}`, async () => {
+      const claim = await this.store.getClaim(claimId);
+      if (!claim) throw new Error('Claim not found');
+      if (claim.verdict === 'RECOVERED') {
+        throw new Error('Item handover has already been confirmed');
+      }
+      if (claim.verdict !== 'AUTO_VERIFIED') {
+        throw new Error('Claim must be verified before confirming handover');
+      }
+      if (!claim.handoverPin || claim.handoverPin !== pinInput.trim().toUpperCase()) {
+        throw new Error('Invalid handover PIN');
+      }
 
-    const match = await this.store.getMatch(claim.matchId);
-    if (!match) throw new Error('Match not found');
+      const match = await this.store.getMatch(claim.matchId);
+      if (!match) throw new Error('Match not found');
 
-    const recovered: StoredClaimRecord = {
-      ...claim,
-      verdict: 'RECOVERED',
-      updatedAt: new Date().toISOString(),
-    };
-    await this.store.saveClaim(recovered);
-    await this.store.updateMatchStatus(match.id, 'RECOVERED');
-    await this.store.updateItemStatus(match.lostItemId, 'RECOVERED');
-    await this.store.updateItemStatus(match.foundItemId, 'RECOVERED');
+      const recovered: StoredClaimRecord = {
+        ...claim,
+        verdict: 'RECOVERED',
+        updatedAt: new Date().toISOString(),
+      };
+      await this.store.saveClaim(recovered);
+      await this.store.updateMatchStatus(match.id, 'RECOVERED');
+      await this.store.updateItemStatus(match.lostItemId, 'RECOVERED');
+      await this.store.updateItemStatus(match.foundItemId, 'RECOVERED');
 
-    await this.logRun({
-      correlationId: `recover-${crypto.randomUUID().slice(0, 8)}`,
-      itemId: match.foundItemId,
-      matchId: match.id,
-      agentName: 'RecoveryCoordinator',
-      decision: 'ITEM_RECOVERED',
-      mode: 'DETERMINISTIC',
-      modelUsed: 'recovery-state-machine-v1',
-      latencyMs: 2,
-      summary: 'Handover PIN confirmed by Finder. Both Lost and Found records closed as RECOVERED.',
+      await this.logRun({
+        correlationId: `recover-${crypto.randomUUID().slice(0, 8)}`,
+        itemId: match.foundItemId,
+        matchId: match.id,
+        agentName: 'RecoveryCoordinator',
+        decision: 'ITEM_RECOVERED',
+        mode: 'DETERMINISTIC',
+        modelUsed: 'recovery-state-machine-v1',
+        latencyMs: 2,
+        summary: 'Handover PIN confirmed by Finder. Both Lost and Found records closed as RECOVERED.',
+      });
+
+      await this.store.saveNotification({
+        id: `notif-${crypto.randomUUID().slice(0, 8)}`,
+        recipientRole: 'OWNER',
+        itemId: match.lostItemId,
+        matchId: match.id,
+        title: 'Recovery Complete!',
+        body: 'Your handover PIN was confirmed. Item recovery has been recorded.',
+        channel: 'IN_APP',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+
+      return recovered;
     });
-
-    await this.store.saveNotification({
-      id: `notif-${crypto.randomUUID().slice(0, 8)}`,
-      recipientRole: 'OWNER',
-      itemId: match.lostItemId,
-      matchId: match.id,
-      title: 'Recovery Complete!',
-      body: 'Your handover PIN was confirmed. Item recovery has been recorded.',
-      channel: 'IN_APP',
-      read: false,
-      createdAt: new Date().toISOString(),
-    });
-
-    return recovered;
   }
 }
