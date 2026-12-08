@@ -1,0 +1,11 @@
+node_modules
+.git
+.env
+**/.env
+**/.env.*
+!.env.example
+*.pem
+*service-account*.json
+.retrace-local-data
+coverage
+tests

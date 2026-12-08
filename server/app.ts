@@ -618,9 +618,10 @@ export function createApp(deps: AppDependencies) {
     }
   });
 
-  // Serve built React SPA when present
+  // Serve built React SPA when running standalone Node / Cloud Run container.
+  // On Vercel, static assets and SPA fallback are served by Vercel Edge CDN from dist-client.
   const clientDist = path.resolve(process.cwd(), 'dist-client');
-  if (fs.existsSync(clientDist)) {
+  if (!process.env.VERCEL && fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('*', (req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith('/api/')) {

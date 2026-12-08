@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 
-const isManagedCloudRuntime = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
+const isManagedCloudRuntime = Boolean(
+  process.env.K_SERVICE || process.env.CLOUD_RUN_JOB || process.env.VERCEL,
+);
 
 // In local dev, allow project .env / server/.env to populate and take precedence over stale
 // workstation shell vars from unrelated projects, while in Cloud Run Secret Manager / env wins.
