@@ -59,7 +59,7 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
       className="space-y-5"
     >
       {/* Header & Honest Legend */}
-      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2
@@ -108,6 +108,36 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
               ))}
             </div>
           </div>
+        </div>
+
+        {/* 5-Agent System Role & Live Telemetry Overview */}
+        <div className="grid gap-2.5 border-t border-[#E2E8F0] pt-4 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            { name: 'VisionAgent', tech: 'Gemini Multimodal + 3072d Embeddings', role: 'Extracts traits & concealed vault hints' },
+            { name: 'ContextAgent', tech: 'PostGIS & WGS84 Haversine', role: 'Scores global proximity & timeline' },
+            { name: 'MatchingAgent', tech: 'Dynamic Multi-Signal Fusion', role: 'Ranks pairs + conflict ledger' },
+            { name: 'VerificationAgent', tech: 'Gemini + Anti-Injection Gate', role: '3 blind-vault ownership questions' },
+            { name: 'RecoveryCoordinator', tech: 'PIN State Machine + Alerts', role: 'Issues 6-char PIN & confirms handover' },
+          ].map((meta, i) => {
+            const count = runs.filter((r) => r.agentName === meta.name).length;
+            return (
+              <div
+                key={meta.name}
+                className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-bold text-[#0F172A]">
+                    {i + 1}. {meta.name}
+                  </span>
+                  <span className="tabular-nums rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1D4ED8] ring-1 ring-[#E2E8F0]">
+                    {count} run{count === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="mt-1 font-medium text-[#047857]">{meta.tech}</div>
+                <div className="mt-0.5 text-[11px] text-[#475569]">{meta.role}</div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

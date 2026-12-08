@@ -106,6 +106,7 @@ export function createApp(deps: AppDependencies) {
             'data:',
             'blob:',
             'https://*.tile.openstreetmap.org',
+            'https://*.basemaps.cartocdn.com',
             'https://*.supabase.co',
           ],
           connectSrc: ["'self'", 'https://*.supabase.co'],

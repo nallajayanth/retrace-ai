@@ -98,6 +98,11 @@ export const MatchCard: React.FC<MatchCardProps> = ({
           <span className="tabular-nums rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-xs text-[#475569]">
             Completeness {completenessPct}%
           </span>
+          {typeof match.distanceKm === 'number' && (
+            <span className="tabular-nums rounded-full border border-[#CBD5E1] bg-white px-2.5 py-0.5 text-xs font-medium text-[#0F172A]">
+              {match.distanceKm.toFixed(1)} km apart
+            </span>
+          )}
           {match.status === 'RECOVERED' && (
             <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-bold text-[#047857] ring-1 ring-[#A7F3D0]">
               RECOVERED
@@ -154,6 +159,50 @@ export const MatchCard: React.FC<MatchCardProps> = ({
             </div>
           ) : null,
         )}
+      </div>
+
+      {/* 4-Modality Signal Micro-Strip */}
+      <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 sm:grid-cols-4">
+        {[
+          {
+            label: 'Visual',
+            val: match.modalityBreakdown.visualEmbedding,
+            bar: 'bg-[#1D4ED8]',
+          },
+          {
+            label: 'Attributes',
+            val: match.modalityBreakdown.attributeMatch,
+            bar: 'bg-[#047857]',
+          },
+          {
+            label: 'Geospatial',
+            val: match.modalityBreakdown.locationProximity,
+            bar: 'bg-[#4F46E5]',
+          },
+          {
+            label: 'Timeline',
+            val: match.modalityBreakdown.temporalPlausibility,
+            bar: 'bg-[#B45309]',
+          },
+        ].map((mod) => {
+          const pct = mod.val === null ? null : Math.round(mod.val * 100);
+          return (
+            <div key={mod.label} className="text-[11px]">
+              <div className="flex items-center justify-between font-medium text-[#475569]">
+                <span>{mod.label}</span>
+                <span className="tabular-nums font-semibold text-[#0F172A]">
+                  {pct === null ? 'N/A' : `${pct}%`}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                <div
+                  className={`h-full rounded-full ${mod.bar}`}
+                  style={{ width: `${pct ?? 0}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Concise Supporting vs Conflict Highlights */}
