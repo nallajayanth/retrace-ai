@@ -70,13 +70,13 @@ export const NotificationPopover: React.FC<NotificationPopoverProps> = ({
             <span className="text-xs font-semibold uppercase tracking-wider text-[#0F172A]">
               {role === 'OWNER' ? 'Owner Alerts' : 'Finder Alerts'}
             </span>
-            <span className="tabular-nums text-xs text-[#64748B]">
+            <span className="tabular-nums text-xs text-[#475569]">
               {unreadCount} unread
             </span>
           </div>
 
           {notifications.length === 0 ? (
-            <p className="py-6 text-center text-xs text-[#64748B]">
+            <p className="py-6 text-center text-xs text-[#475569]">
               No notifications for {role === 'OWNER' ? 'Owner' : 'Finder'} view yet.
             </p>
           ) : (
@@ -86,7 +86,7 @@ export const NotificationPopover: React.FC<NotificationPopoverProps> = ({
                   key={n.id}
                   className={`rounded-lg border p-2.5 text-xs ${
                     n.read
-                      ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]'
+                      ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                       : 'border-[#BFDBFE] bg-[#EFF6FF] text-[#0F172A]'
                   }`}
                 >
@@ -103,7 +103,7 @@ export const NotificationPopover: React.FC<NotificationPopoverProps> = ({
                     )}
                   </div>
                   <p className="mt-1 leading-relaxed text-[#475569]">{n.body}</p>
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-[#64748B]">
+                  <div className="mt-2 flex items-center justify-between text-[11px] text-[#475569]">
                     <span>{new Date(n.createdAt).toLocaleTimeString()}</span>
                     {!n.read && (
                       <button

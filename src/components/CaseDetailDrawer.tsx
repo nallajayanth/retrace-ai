@@ -39,7 +39,7 @@ const STAGE_STYLE: Record<PipelineStage['status'], string> = {
   IN_PROGRESS: 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]',
   AWAITING_REVIEW: 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]',
   ATTENTION: 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]',
-  PENDING: 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]',
+  PENDING: 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]',
 };
 
 function FingerprintCard({ label, item }: { label: string; item: PublicItemDTO }) {
@@ -70,7 +70,7 @@ function FingerprintCard({ label, item }: { label: string; item: PublicItemDTO }
           className="mb-3 h-44 w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] object-contain p-2"
         />
       ) : (
-        <div className="mb-3 flex h-32 items-center justify-center rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-xs text-[#64748B]">
+        <div className="mb-3 flex h-32 items-center justify-center rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-xs text-[#475569]">
           No photograph uploaded
         </div>
       )}
@@ -80,21 +80,21 @@ function FingerprintCard({ label, item }: { label: string; item: PublicItemDTO }
 
       <div className="mt-3 space-y-1.5 text-xs text-[#475569]">
         <div className="flex items-center gap-1.5">
-          <MapPin className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+          <MapPin className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
           <span>
             {formatShortLocation(item.location)}
             {item.locationDetail ? ` — ${item.locationDetail}` : ''}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <Clock className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+          <Clock className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
           <span>{new Date(item.occurredAt).toLocaleString()}</span>
         </div>
       </div>
 
       {/* Extracted Visual Fingerprint */}
       <div className="mt-3 border-t border-[#E2E8F0] pt-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
           <Tag className="h-3 w-3" aria-hidden="true" />
           Extracted Visual Fingerprint
         </div>
@@ -258,7 +258,7 @@ export const CaseDetailDrawer: React.FC<CaseDetailDrawerProps> = ({
                     <div key={m.label} className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-[#0F172A]">{m.label}</span>
-                        <span className="tabular-nums font-mono text-[#64748B]">
+                        <span className="tabular-nums font-mono text-[#475569]">
                           weight {m.weight}%
                         </span>
                       </div>
@@ -366,7 +366,7 @@ export const CaseDetailDrawer: React.FC<CaseDetailDrawerProps> = ({
                             )}
                           </div>
                           {st.latencyMs !== null && (
-                            <span className="tabular-nums font-mono text-[11px] text-[#64748B]">
+                            <span className="tabular-nums font-mono text-[11px] text-[#475569]">
                               {st.latencyMs} ms
                             </span>
                           )}

@@ -145,7 +145,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                   {item.title}
                 </h3>
                 <div className="mt-1 flex items-center gap-1 text-xs text-[#475569]">
-                  <MapPin className="h-3 w-3 shrink-0 text-[#64748B]" aria-hidden="true" />
+                  <MapPin className="h-3 w-3 shrink-0 text-[#475569]" aria-hidden="true" />
                   <span className="truncate">
                     {formatShortLocation(item.location)}
                   </span>

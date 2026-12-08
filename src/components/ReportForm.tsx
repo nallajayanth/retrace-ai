@@ -256,10 +256,13 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
 
         <div className="grid gap-4 md:grid-cols-3">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
+            <span className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
               Selected Area
-            </label>
-            <div className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] truncate">
+            </span>
+            <div
+              aria-live="polite"
+              className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] truncate"
+            >
               {formatShortLocation(location)}
             </div>
           </div>
@@ -375,7 +378,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
                     type="button"
                     onClick={clearPhoto}
                     aria-label="Remove selected photo"
-                    className="rounded p-1 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                    className="rounded p-1 text-[#475569] hover:bg-[#E2E8F0] hover:text-[#0F172A]"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -396,7 +399,7 @@ export const ReportForm: React.FC<ReportFormProps> = ({ onSubmitted }) => {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">
-          <span className="text-xs text-[#64748B]">
+          <span className="text-xs text-[#475569]">
             {submitting
               ? 'Running Vision → Context → Matching → Recovery Coordinator...'
               : 'All five investigation stages execute automatically on submit.'}

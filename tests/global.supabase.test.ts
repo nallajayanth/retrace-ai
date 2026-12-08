@@ -275,4 +275,16 @@ describe('Global Geospatial, EXIF Privacy, Geocoding & Private-Original Security
     expect(validSigned.status).toBe(200);
     expect(validSigned.body.signedUrl).toBeTruthy();
   });
+
+  it('exports the Vercel Express serverless app handler without binding a listening port', async () => {
+    const prevStorageMode = process.env.STORAGE_MODE;
+    process.env.STORAGE_MODE = 'local';
+    try {
+      const mod = await import('../api/index.js');
+      expect(typeof mod.default).toBe('function');
+    } finally {
+      if (prevStorageMode === undefined) delete process.env.STORAGE_MODE;
+      else process.env.STORAGE_MODE = prevStorageMode;
+    }
+  });
 });

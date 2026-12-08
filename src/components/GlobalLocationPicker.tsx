@@ -247,7 +247,7 @@ export const GlobalLocationPicker: React.FC<GlobalLocationPickerProps> = ({
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#475569]"
                 aria-hidden="true"
               />
               <input
@@ -311,7 +311,7 @@ export const GlobalLocationPicker: React.FC<GlobalLocationPickerProps> = ({
         <div ref={containerRef} className="h-full w-full" aria-label="OpenStreetMap location map" />
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#475569]">
         <span className="truncate max-w-full">
           {readOnly
             ? 'Approximate map pins protect exact personal locations; distances reflect reported coordinates.'

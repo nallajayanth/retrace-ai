@@ -99,7 +99,7 @@ export function App() {
       setDrawerItem(null);
       setVerifyTarget(null);
       setBanner(
-        'Demo sandbox restored: 2 Found backpacks seeded (Science Block match + Sports Complex decoy). Prefill or submit a Lost Backpack to start.',
+        'Demo sandbox restored: 2 Found backpacks seeded (MG Road Metro match + Koramangala decoy, Bengaluru). Prefill or submit a Lost Backpack to start.',
       );
       await loadAll();
       setActiveView('report');
@@ -145,7 +145,7 @@ export function App() {
               <span className="block text-base font-bold tracking-tight text-[#0F172A]">
                 RETRACE AI
               </span>
-              <span className="hidden text-[11px] text-[#64748B] sm:block">
+              <span className="hidden text-[11px] text-[#475569] sm:block">
                 Evidence-Driven Lost &amp; Found Recovery
               </span>
             </div>
@@ -239,7 +239,7 @@ export function App() {
                 Engine:{' '}
                 <strong className={health?.gemini.textModel ? 'text-[#6EE7B7]' : 'text-[#FCD34D]'}>
                   {health?.gemini.textModel
-                    ? `${health.gemini.textModel} + Firestore`
+                    ? `${health.gemini.textModel} + ${health.storageBackend === 'supabase' ? 'Supabase PostGIS' : health.storageBackend}`
                     : `Fallback Mode (${health?.storageBackend || 'local'})`}
                 </strong>
               </span>
@@ -268,15 +268,26 @@ export function App() {
                 ))}
               </div>
 
-              <button
-                type="button"
-                disabled={resetting}
-                onClick={handleResetDemo}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-50"
-              >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                {health?.demoSandboxMode === false ? 'Reset Demo Items' : 'Reset Demo Sandbox'}
-              </button>
+              {health?.demoSandboxMode === false ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveView('report')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-700"
+                >
+                  <Sparkles className="h-3 w-3 text-[#6EE7B7]" aria-hidden="true" />
+                  Try Guided Demo
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={handleResetDemo}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  Reset Demo Sandbox
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -467,6 +478,17 @@ export function App() {
           <AgentActivityCenter runs={runs} matches={matches} items={items} />
         )}
       </main>
+
+      <footer className="mt-10 border-t border-[#E2E8F0] bg-white py-5 text-xs text-[#475569]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4">
+          <span>
+            <strong className="text-[#0F172A]">RETRACE AI</strong> · Privacy-Preserving Global Lost &amp; Found Investigation Platform
+          </span>
+          <span>
+            Powered by Google Gemini, Supabase PostgreSQL + PostGIS, &amp; OpenStreetMap
+          </span>
+        </div>
+      </footer>
 
       {(drawerMatch || drawerItem) && (
         <CaseDetailDrawer

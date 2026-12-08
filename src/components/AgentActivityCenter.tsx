@@ -31,7 +31,7 @@ const STAGE_BADGE: Record<PipelineStage['status'], string> = {
   IN_PROGRESS: 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]',
   AWAITING_REVIEW: 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]',
   ATTENTION: 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]',
-  PENDING: 'border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]',
+  PENDING: 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]',
 };
 
 export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
@@ -125,7 +125,7 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
                     {p.kind === 'MATCH_CASE' ? 'Match Investigation' : 'Intake Monitoring'}
                   </span>
                   <h3 className="text-base font-bold text-[#0F172A]">{p.title}</h3>
@@ -150,7 +150,7 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
                             aria-hidden="true"
                           />
                         ) : (
-                          <Clock className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                          <Clock className="h-3.5 w-3.5 text-[#475569]" aria-hidden="true" />
                         )}
                       </div>
 
@@ -172,7 +172,7 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
                       <p className="mt-2 text-xs leading-relaxed text-[#475569]">{st.summary}</p>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between border-t border-[#E2E8F0] pt-2 text-[10px] text-[#64748B]">
+                    <div className="mt-2 flex items-center justify-between border-t border-[#E2E8F0] pt-2 text-[10px] text-[#475569]">
                       <span className="truncate font-mono">{st.decision}</span>
                       {st.latencyMs !== null && (
                         <span className="tabular-nums shrink-0 font-mono">{st.latencyMs}ms</span>
@@ -193,7 +193,7 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
             <h3 className="text-sm font-bold text-[#0F172A]">
               Raw Chronological Audit Log ({filteredRuns.length})
             </h3>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#475569]">
               Immutable server-logged execution events across all runs (private vaults excluded).
             </p>
           </div>
@@ -234,7 +234,7 @@ export const AgentActivityCenter: React.FC<AgentActivityCenterProps> = ({
                     </span>
                   </div>
 
-                  <div className="tabular-nums flex items-center gap-3 text-[11px] text-[#64748B]">
+                  <div className="tabular-nums flex items-center gap-3 text-[11px] text-[#475569]">
                     {run.modelUsed && <span className="font-mono">{run.modelUsed}</span>}
                     <span>{run.latencyMs} ms</span>
                     <span>{new Date(run.createdAt).toLocaleTimeString()}</span>

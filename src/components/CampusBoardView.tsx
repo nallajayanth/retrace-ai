@@ -136,7 +136,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
             ))}
           </div>
 
-          <span className="tabular-nums text-xs text-[#64748B]">
+          <span className="tabular-nums text-xs text-[#475569]">
             Showing {filtered.length} of {sourceItems.length} reports
             {nearbyCenter ? ` within ${radiusKm} km of ${nearbyCenter.city || nearbyCenter.formattedAddress}` : ''}
           </span>
@@ -148,7 +148,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
               Search reports by keyword, brand, or color
             </label>
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]"
               aria-hidden="true"
             />
             <input
@@ -157,7 +157,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
               value={filters.query}
               onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
               placeholder="Search item, color, brand..."
-              className="w-full rounded-lg border border-[#CBD5E1] bg-white py-2 pl-9 pr-3 text-sm text-[#0F172A] placeholder-[#64748B]"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white py-2 pl-9 pr-3 text-sm text-[#0F172A] placeholder-[#475569]"
             />
           </div>
 
@@ -190,7 +190,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
               value={filters.cityQuery}
               onChange={(e) => setFilters((f) => ({ ...f, cityQuery: e.target.value }))}
               placeholder="Filter by city / country..."
-              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#0F172A] placeholder-[#64748B]"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-sm text-[#0F172A] placeholder-[#475569]"
             />
           </div>
         </div>
@@ -214,7 +214,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
                 }
               }}
               placeholder="Geo radius search near place (e.g., MG Road Bengaluru, Heathrow)..."
-              className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs text-[#0F172A] placeholder-[#64748B]"
+              className="w-full rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs text-[#0F172A] placeholder-[#475569]"
             />
           </div>
           <select
@@ -295,7 +295,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
                     className="h-20 w-20 shrink-0 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] object-contain p-1"
                   />
                 ) : (
-                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-medium text-[#64748B]">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-medium text-[#475569]">
                     No photo
                   </div>
                 )}
@@ -334,7 +334,7 @@ export const CampusBoardView: React.FC<CampusBoardViewProps> = ({
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B]">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 text-xs text-[#475569]">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
